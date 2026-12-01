@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""SBI Green Marathon S7 Hyderabad — Training Tracker Backend Server.
+"""Half Marathon 24Jan2027 Run — Training Tracker Backend Server.
 
 Provides a lightweight, zero-dependency HTTP server and SQLite persistence layer
 compatible with Google Cloud Run and mobile web browsers.
@@ -39,8 +39,8 @@ SNAPSHOT_PATH = os.environ.get(
 
 # Strict allow-list patterns for input validation
 ITEM_ID_PATTERN = re.compile(r"^[a-zA-Z0-9_-]{1,64}$")
-DAY_ID_PATTERN = re.compile(r"^w([1-9]|1[01])-d[1-7]$")
-WEEK_ID_PATTERN = re.compile(r"^w([1-9]|1[01])$")
+DAY_ID_PATTERN = re.compile(r"^w([1-9]|1[0-6])-d[1-7]$")
+WEEK_ID_PATTERN = re.compile(r"^w([1-9]|1[0-6])$")
 DEFAULT_DAY_ORDER = [1, 2, 3, 4, 5, 6, 7]
 MAX_BODY_BYTES = 65536
 MAX_NOTE_LENGTH = 500
@@ -904,7 +904,7 @@ def run_server() -> None:
     host = os.environ.get("HOST", "127.0.0.1")
     port = int(os.environ.get("PORT", "8080"))
     server = ThreadingHTTPServer((host, port), TrackerRequestHandler)
-    logger.info("SBI Green Marathon S7 Tracker listening on http://%s:%d", host, port)
+    logger.info("Half Marathon 24Jan2027 Run Tracker listening on http://%s:%d", host, port)
     try:
         server.serve_forever()
     except KeyboardInterrupt:

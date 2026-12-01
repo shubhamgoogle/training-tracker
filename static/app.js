@@ -1,5 +1,5 @@
 /**
- * SBI Green Marathon S7 Hyderabad — Training Tracker Frontend Logic
+ * Half Marathon 24Jan2027 Run — Training Tracker Frontend Logic
  * Strictly uses safe DOM creation APIs (createElement, textContent, replaceChildren)
  * and synchronizes state between the server SQLite database and browser localStorage.
  */
@@ -7,7 +7,7 @@
 (function () {
   "use strict";
 
-  const STORAGE_KEY = "sbi_green_marathon_s7_progress_v1";
+  const STORAGE_KEY = "half_marathon_24jan2027_progress_v1";
   const DATA = window.PROGRAM_DATA;
 
   // In-memory state (CSRF token is held only in memory, never in localStorage)
@@ -244,7 +244,7 @@
       return { week: 1, dayIndex: 1, isExactMatch: false };
     }
     if (todayIso > DATA.meta.raceDate) {
-      return { week: 11, dayIndex: 7, isExactMatch: false };
+      return { week: DATA.weeks.length, dayIndex: 7, isExactMatch: false };
     }
     return { week: 1, dayIndex: 1, isExactMatch: false };
   }
@@ -828,7 +828,74 @@
     }
   }
 
+  function renderRaceCountdown() {
+    const badge = document.getElementById("race-countdown-badge");
+    if (!badge || !DATA.meta || !DATA.meta.raceDate) return;
+    const now = new Date();
+    const todayUtc = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+    const parts = DATA.meta.raceDate.split("-").map(Number);
+    const raceUtc = Date.UTC(parts[0], parts[1] - 1, parts[2]);
+    const diffDays = Math.round((raceUtc - todayUtc) / 86400000);
+    if (diffDays > 1) {
+      badge.textContent = `${diffDays} DAYS TO RACE`;
+    } else if (diffDays === 1) {
+      badge.textContent = "TOMORROW IS RACE DAY!";
+    } else if (diffDays === 0) {
+      badge.textContent = "RACE DAY • 21.1 KM!";
+    } else {
+      badge.textContent = "RACE COMPLETED";
+    }
+  }
+
+  function renderVolumeChart() {
+    const chart = document.getElementById("volume-chart-container");
+    if (!chart) return;
+    chart.replaceChildren();
+    const maxKm = Math.max(...DATA.weeks.map((w) => w.runKm), 1);
+
+    DATA.weeks.forEach((w) => {
+      const col = document.createElement("button");
+      col.type = "button";
+      col.className = "vol-bar-col";
+      if (w.week === activeWeekNum) col.classList.add("is-active");
+      if (w.week === 6) col.classList.add("is-peak");
+      if (w.week === DATA.weeks.length) col.classList.add("is-race");
+      col.title = `Week ${w.week} (${w.dates}): ${w.runKm} km`;
+
+      const kmLabel = document.createElement("span");
+      kmLabel.className = "vol-bar-km";
+      kmLabel.textContent = `${w.runKm}`;
+
+      const barTrack = document.createElement("div");
+      barTrack.className = "vol-bar-track";
+
+      const barFill = document.createElement("div");
+      barFill.className = "vol-bar-fill";
+      barFill.style.height = `${Math.max(16, Math.round((w.runKm / maxKm) * 100))}%`;
+      barTrack.appendChild(barFill);
+
+      const wkLabel = document.createElement("span");
+      wkLabel.className = "vol-bar-wk";
+      wkLabel.textContent = w.week === DATA.weeks.length ? "RACE" : `W${w.week}`;
+
+      col.appendChild(kmLabel);
+      col.appendChild(barTrack);
+      col.appendChild(wkLabel);
+
+      col.addEventListener("click", () => {
+        activeWeekNum = w.week;
+        activeDayIndex = 1;
+        switchTab("view-daily");
+        renderAll();
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      });
+
+      chart.appendChild(col);
+    });
+  }
+
   function renderCalendarView() {
+    renderVolumeChart();
     const container = document.getElementById("calendar-weeks-container");
     if (!container) return;
     container.replaceChildren();
@@ -930,6 +997,93 @@
     const objEl = document.getElementById("guide-objective-text");
     if (objEl && !objEl.textContent) {
       objEl.textContent = DATA.meta.objective;
+    }
+
+    // Athlete Strava Baseline Stats & Best Efforts PRs
+    const statsGrid = document.getElementById("guide-athlete-stats");
+    if (statsGrid && statsGrid.childElementCount === 0 && DATA.athleteProfile) {
+      const renderStatGroup = (headingText, items) => {
+        const group = document.createElement("div");
+        group.className = "athlete-stat-group";
+        const h = document.createElement("div");
+        h.className = "athlete-stat-group-title";
+        h.textContent = headingText;
+        group.appendChild(h);
+
+        const row = document.createElement("div");
+        row.className = "athlete-stat-cards";
+        items.forEach((m) => {
+          const card = document.createElement("div");
+          card.className = "athlete-mini-card";
+          const val = document.createElement("span");
+          val.className = "athlete-mini-val";
+          val.textContent = m.value;
+          const lbl = document.createElement("span");
+          lbl.className = "athlete-mini-lbl";
+          lbl.textContent = m.label;
+          card.appendChild(val);
+          card.appendChild(lbl);
+          row.appendChild(card);
+        });
+        group.appendChild(row);
+        statsGrid.appendChild(group);
+      };
+      renderStatGroup("Last 4 Weeks", DATA.athleteProfile.recent4Weeks);
+      renderStatGroup("All-Time Totals", DATA.athleteProfile.allTime);
+    }
+
+    const prGrid = document.getElementById("guide-pr-chips");
+    if (prGrid && prGrid.childElementCount === 0 && DATA.athleteProfile && DATA.athleteProfile.prs) {
+      DATA.athleteProfile.prs.forEach((pr) => {
+        const link = document.createElement("a");
+        link.className = "pr-chip";
+        link.href = pr.url;
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+
+        const dist = document.createElement("span");
+        dist.className = "pr-chip-dist";
+        dist.textContent = pr.dist;
+
+        const time = document.createElement("span");
+        time.className = "pr-chip-time";
+        time.textContent = pr.time;
+
+        link.appendChild(dist);
+        link.appendChild(time);
+        prGrid.appendChild(link);
+      });
+    }
+
+    // Coach's Race-Day Strategy
+    const strategyContainer = document.getElementById("guide-race-strategy");
+    if (strategyContainer && strategyContainer.childElementCount === 0 && DATA.raceStrategy) {
+      DATA.raceStrategy.forEach((s) => {
+        const item = document.createElement("div");
+        item.className = "guide-row-item";
+
+        const top = document.createElement("div");
+        top.className = "guide-row-top";
+
+        const title = document.createElement("span");
+        title.className = "guide-row-title";
+        title.textContent = s.phase;
+
+        const pill = document.createElement("span");
+        pill.className = "guide-row-pill";
+        pill.textContent = s.target;
+
+        top.appendChild(title);
+        top.appendChild(pill);
+
+        const sub = document.createElement("p");
+        sub.className = "guide-row-sub";
+        sub.textContent = s.tip;
+
+        item.appendChild(top);
+        item.appendChild(sub);
+        strategyContainer.appendChild(item);
+      });
     }
 
     const whyEl = document.getElementById("guide-why-structure");
@@ -1098,7 +1252,7 @@
         const url = URL.createObjectURL(blob);
         const a = document.createElement("a");
         a.href = url;
-        a.download = `sbi-marathon-s7-backup-${new Date().toISOString().slice(0, 10)}.json`;
+        a.download = `half-marathon-24jan2027-backup-${new Date().toISOString().slice(0, 10)}.json`;
         document.body.appendChild(a);
         a.click();
         document.body.removeChild(a);
@@ -1139,7 +1293,7 @@
     }
   }
 
-  const THEME_STORAGE_KEY = "sbi_green_marathon_s7_theme";
+  const THEME_STORAGE_KEY = "half_marathon_24jan2027_theme";
 
   function applyTheme(theme) {
     const normalized = theme === "light" ? "light" : "dark";
@@ -1183,6 +1337,7 @@
   }
 
   function renderAll() {
+    renderRaceCountdown();
     renderHeaderStats();
     renderWeekPills();
     renderDailyView();
@@ -1216,7 +1371,7 @@
         showToast(
           cur.isExactMatch
             ? "Jumped to Today's session"
-            : `Program starts Oct 5 — showing Week ${cur.week}, Day ${cur.dayIndex}`
+            : `Program starts Nov 30 — showing Week ${cur.week}, Day ${cur.dayIndex}`
         );
       });
     }

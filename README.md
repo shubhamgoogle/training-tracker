@@ -1,21 +1,24 @@
-# SBI Green Marathon S7 Hyderabad — 11-Week Training Tracker
+# Half Marathon 24Jan2027 Run — 8-Week Training Tracker
 
-A clean, mobile-first web application custom-built for the **SBI Green Marathon S7 Hyderabad (21.1 km — Sunday, 20 December 2026)** training program.
+A mobile-first, coach-built web app tailored for your **first 21.1 km Half Marathon on Sunday, 24 January 2027**.
 
-## Features
-- **Pre-loaded Program (Sections 1–5 of PDF)**:
-  - **1. Weekly Structure**: Monday Lower Body, Tuesday Easy Run + Upper Body, Wednesday Rest, Thursday Quality Run, Friday Full Body / Accessories, Saturday Easy Run + Mobility, Sunday Long Run OR Cricket.
-  - **2. 11-Week Calendar (Oct 5 – Dec 20, 2026)**: Every single day's exact run distance, interval/tempo prescription, and strength session pre-populated.
-  - **3. Running Pace & Heart-Rate Guide**: Built into each run item card and available in the `Plan Guides` tab.
-  - **4. Detailed Strength Plan**: Exercise-level tap-to-complete cards showing the recommended `Sets × Reps` right on each exercise (`Squat / leg press 3×5–8`, `Romanian deadlift 3×6–8`, etc.).
-  - **5. Strength Volume by Training Phase**: Automatic phase banners for Weeks 1–3, Week 4 cutback (~20% less volume), Weeks 5–6, Weeks 7–8 (~25% less volume), Week 9 (~40% less volume), Week 10 taper, and Week 11 Race Week.
-- **Click-Click Logging at the Exercise Level**:
-  - Tap any exercise or run to toggle completion (`✓`).
-  - Tap **Mark Day Complete** to complete all required exercises for that day in one tap.
-  - Smart **Sunday Long Run OR Cricket** handling: completing either option marks Sunday 100% done!
-- **Dual Persistence (Server SQLite + Mobile Browser Auto-Sync)**:
-  - Instant 0ms UI updates saved to your mobile browser's `localStorage` and synced to the server's SQLite database (`data/tracker.db`).
-  - Even if your Cloud Run container scales to zero and restarts, opening the app on your phone automatically re-hydrates the server database from your mobile browser cache.
+## Personalized Coaching Plan (Nov 30, 2026 – Jan 24, 2027)
+Calibrated to your Strava baseline (`7.9 km/week` recent average, `189 m` elevation/wk, `26:02` 5K PR, `1:23:14` 10K PR, `296.4 km` all-time):
+
+- **Weekly Structure**:
+  - **Monday**: Gym 1 — Lower Body & Core Strength
+  - **Tuesday**: Run 1 — Zone 2 Easy Run (`7:15–8:15/km`, HR `130–148 bpm`)
+  - **Wednesday**: Full Rest & Recovery
+  - **Thursday**: Run 2 — Tempo / Quality Run (`6:15–6:45/km` Tempo or HM Pace)
+  - **Friday**: Gym 2 — Upper Body & Runner Stability
+  - **Saturday**: Flex Day — Cricket Match **OR** Zone 2 Easy Run
+  - **Sunday**: Run 3 — Long Distance Run (`8 → 10 → 12 → 10 → 14 → 16.5 → 11 → 21.1 km`)
+- **Smart Interactive Features**:
+  - Live **Race Day Countdown** pill and 8-week **Mileage Ramp Bar Chart**.
+  - One-tap **Swap Day** within any week (great for swapping Saturday Cricket & Sunday Long Run).
+  - Smart **Cricket OR Zone 2 Run** choice handling (completing either marks Saturday 100% done).
+  - Full **Strava Baseline & PRs** card + **Race-Day Pacing & Fueling Guide**.
+  - Dark & Light theme toggle, instant `localStorage` + SQLite auto-sync, and JSON export/import.
 
 ## Run Locally
 ```bash
@@ -27,12 +30,4 @@ Then open `http://127.0.0.1:8080` in your browser.
 ```bash
 chmod +x deploy.sh
 ./deploy.sh
-```
-Or run directly with `gcloud`:
-```bash
-gcloud run deploy sbi-marathon-tracker \
-  --source . \
-  --region asia-south1 \
-  --allow-unauthenticated \
-  --max-instances 1
 ```

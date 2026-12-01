@@ -2,7 +2,7 @@
 
 PROJECT_ID="${PROJECT_ID:-deepspace-460917}"
 REGION="${REGION:-asia-south1}"
-SERVICE_NAME="${SERVICE_NAME:-training-tracker}"
+SERVICE_NAME="${SERVICE_NAME:-half-marathon-24jan2027-run}"
 BUCKET_NAME="${BUCKET_NAME:-${PROJECT_ID}-${SERVICE_NAME}-data}"
 
 echo "Ensuring persistent Cloud Storage bucket gs://${BUCKET_NAME} exists..."
