@@ -6,21 +6,27 @@ compatible with Google Cloud Run and mobile web browsers.
 """
 
 import collections
+import csv
 import datetime
 import hashlib
 import hmac
 from http import cookies
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import io
 import json
 import logging
+import math
 import mimetypes
 import os
 import re
 import secrets
 import sqlite3
+import ssl
 import threading
 import time
-from urllib.parse import urlparse
+import urllib.error
+from urllib.parse import parse_qs, urlencode, urlparse
+import urllib.request
 
 logging.basicConfig(
     level=logging.INFO,
@@ -43,7 +49,25 @@ DAY_ID_PATTERN = re.compile(r"^w([1-9]|1[0-6])-d[1-7]$")
 WEEK_ID_PATTERN = re.compile(r"^w([1-9]|1[0-6])$")
 DEFAULT_DAY_ORDER = [1, 2, 3, 4, 5, 6, 7]
 MAX_BODY_BYTES = 65536
+MAX_CSV_BODY_BYTES = 2 * 1024 * 1024  # 2 MB cap for Strava activities.csv upload
 MAX_NOTE_LENGTH = 500
+ISO_DATE_PATTERN = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+ACTIVITY_ID_PATTERN = re.compile(r"^[a-zA-Z0-9_-]{1,64}$")
+ALLOWED_HOST_PATTERN = re.compile(
+    r"^(127\.0\.0\.1|localhost)(:\d{1,5})?$|^[a-z0-9-]+\.run\.app$"
+)
+STRAVA_RUN_SPORTS = frozenset({"run", "trailrun", "trail run", "virtualrun", "virtual run"})
+STRAVA_OAUTH_TTL_SEC = 600  # 10-minute OAuth state validity
+STRAVA_FETCH_AFTER_EPOCH = int(
+    datetime.datetime(2026, 11, 1, 0, 0, tzinfo=datetime.timezone.utc).timestamp()
+)
+
+
+def get_strava_config() -> tuple[str, str]:
+    """Read Strava OAuth credentials exclusively from environment variables."""
+    client_id = os.environ.get("STRAVA_CLIENT_ID", "").strip()
+    client_secret = os.environ.get("STRAVA_CLIENT_SECRET", "").strip()
+    return client_id, client_secret
 
 
 def is_valid_day_order(order: object) -> bool:
@@ -139,7 +163,34 @@ def _read_state_from_conn(conn: sqlite3.Connection) -> dict:
                 }
         except ValueError:
             pass
-    return {"logs": logs, "notes": notes, "swaps": swaps}
+    cur.execute(
+        """
+        SELECT activity_id, name, sport_type, start_date, distance_km,
+               moving_time_sec, elev_gain_m, avg_hr, source
+        FROM strava_activities
+        ORDER BY start_date DESC, activity_id DESC
+        """
+    )
+    strava_activities = [
+        {
+            "activityId": str(row[0]),
+            "name": str(row[1]),
+            "sportType": str(row[2]),
+            "startDate": str(row[3]),
+            "distanceKm": round(float(row[4]), 2),
+            "movingTimeSec": int(row[5]),
+            "elevGainM": round(float(row[6]), 1),
+            "avgHr": round(float(row[7]), 1) if row[7] is not None else None,
+            "source": str(row[8]),
+        }
+        for row in cur.fetchall()
+    ]
+    return {
+        "logs": logs,
+        "notes": notes,
+        "swaps": swaps,
+        "stravaActivities": strava_activities,
+    }
 
 
 def _save_snapshot(conn: sqlite3.Connection) -> None:
@@ -262,6 +313,61 @@ def _restore_from_snapshot(conn: sqlite3.Connection) -> None:
                 swap_rows,
             )
 
+    activities = data.get("stravaActivities", [])
+    if isinstance(activities, list):
+        act_rows = []
+        for act in activities[:500]:
+            if not isinstance(act, dict):
+                continue
+            aid = str(act.get("activityId", "")).strip()
+            sdate = str(act.get("startDate", "")).strip()
+            dist = act.get("distanceKm")
+            mtime = act.get("movingTimeSec", 0)
+            elev = act.get("elevGainM", 0)
+            hr = act.get("avgHr")
+            name = str(act.get("name", "Run")).strip()[:120] or "Run"
+            sport = str(act.get("sportType", "Run")).strip()[:32] or "Run"
+            src = str(act.get("source", "oauth")).strip()[:16] or "oauth"
+            if (
+                ACTIVITY_ID_PATTERN.match(aid)
+                and ISO_DATE_PATTERN.match(sdate)
+                and isinstance(dist, (int, float))
+                and math.isfinite(dist)
+                and 0 < float(dist) <= 250
+            ):
+                act_rows.append(
+                    (
+                        aid,
+                        name,
+                        sport,
+                        sdate,
+                        round(float(dist), 2),
+                        max(0, int(mtime)) if isinstance(mtime, (int, float)) else 0,
+                        max(0.0, round(float(elev), 1)) if isinstance(elev, (int, float)) else 0.0,
+                        round(float(hr), 1) if isinstance(hr, (int, float)) and 30 <= float(hr) <= 240 else None,
+                        src,
+                    )
+                )
+        if act_rows:
+            conn.executemany(
+                """
+                INSERT INTO strava_activities (
+                    activity_id, name, sport_type, start_date, distance_km,
+                    moving_time_sec, elev_gain_m, avg_hr, source
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(activity_id) DO UPDATE SET
+                    name = excluded.name,
+                    sport_type = excluded.sport_type,
+                    start_date = excluded.start_date,
+                    distance_km = excluded.distance_km,
+                    moving_time_sec = excluded.moving_time_sec,
+                    elev_gain_m = excluded.elev_gain_m,
+                    avg_hr = excluded.avg_hr,
+                    source = excluded.source
+                """,
+                act_rows,
+            )
+
 
 def init_db() -> None:
     """Initialize SQLite schema and restore state from persistent storage snapshot."""
@@ -296,6 +402,34 @@ def init_db() -> None:
                     week_id TEXT PRIMARY KEY,
                     day_order TEXT NOT NULL,
                     updated_at INTEGER NOT NULL
+                )
+                """
+            )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS strava_auth (
+                    id INTEGER PRIMARY KEY CHECK (id = 1),
+                    athlete_id TEXT NOT NULL,
+                    athlete_name TEXT NOT NULL,
+                    access_token TEXT NOT NULL,
+                    refresh_token TEXT NOT NULL,
+                    expires_at INTEGER NOT NULL,
+                    last_synced_at INTEGER NOT NULL
+                )
+                """
+            )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS strava_activities (
+                    activity_id TEXT PRIMARY KEY,
+                    name TEXT NOT NULL,
+                    sport_type TEXT NOT NULL,
+                    start_date TEXT NOT NULL,
+                    distance_km REAL NOT NULL,
+                    moving_time_sec INTEGER NOT NULL,
+                    elev_gain_m REAL NOT NULL,
+                    avg_hr REAL,
+                    source TEXT NOT NULL
                 )
                 """
             )
@@ -340,6 +474,169 @@ def verify_session_token(signed_session: str) -> tuple[bool, str]:
         SECRET_KEY, f"csrf:{signed_session}".encode("utf-8"), hashlib.sha256
     ).hexdigest()
     return True, csrf_token
+
+
+def create_oauth_state(signed_session: str) -> str:
+    """Create a short-lived HMAC-signed OAuth state token bound to the user session."""
+    nonce = secrets.token_urlsafe(16)
+    ts = str(int(time.time()))
+    payload = f"{nonce}.{ts}"
+    sig = hmac.new(
+        SECRET_KEY,
+        f"strava_oauth:{signed_session}:{payload}".encode("utf-8"),
+        hashlib.sha256,
+    ).hexdigest()
+    return f"{payload}.{sig}"
+
+
+def verify_oauth_state(signed_session: str, state_token: str) -> bool:
+    """Verify OAuth state signature and 10-minute expiration."""
+    if not state_token or state_token.count(".") != 2:
+        return False
+    nonce, ts_str, sig = state_token.split(".")
+    if not nonce or not ts_str.isdigit():
+        return False
+    now = int(time.time())
+    ts = int(ts_str)
+    if now - ts > STRAVA_OAUTH_TTL_SEC or ts > now + 60:
+        return False
+    expected = hmac.new(
+        SECRET_KEY,
+        f"strava_oauth:{signed_session}:{nonce}.{ts_str}".encode("utf-8"),
+        hashlib.sha256,
+    ).hexdigest()
+    return hmac.compare_digest(sig, expected)
+
+
+def _strava_https_json(
+    url: str,
+    *,
+    method: str = "GET",
+    headers: dict[str, str] | None = None,
+    form_data: dict[str, str] | None = None,
+) -> dict | list:
+    """Perform a TLS 1.2+ verified HTTPS JSON call to Strava's official API."""
+    if not url.startswith("https://www.strava.com/"):
+        raise ValueError("Refusing non-Strava HTTPS endpoint")
+    req_headers = {"Accept": "application/json", "User-Agent": "TargetHalfMarathon/1.0"}
+    if headers:
+        req_headers.update(headers)
+    body_bytes = None
+    if form_data is not None:
+        body_bytes = urlencode(form_data).encode("utf-8")
+        req_headers["Content-Type"] = "application/x-www-form-urlencoded"
+    req = urllib.request.Request(url, data=body_bytes, headers=req_headers, method=method)
+    ctx = ssl.create_default_context()
+    ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+    with urllib.request.urlopen(req, timeout=15, context=ctx) as resp:
+        return json.loads(resp.read().decode("utf-8"))
+
+
+def _parse_strava_date(raw_date: str) -> str | None:
+    """Parse common Strava ISO or CSV export date strings into YYYY-MM-DD."""
+    cleaned = (raw_date or "").strip()
+    if not cleaned:
+        return None
+    if len(cleaned) >= 10 and ISO_DATE_PATTERN.match(cleaned[:10]):
+        return cleaned[:10]
+    formats = (
+        "%b %d, %Y, %I:%M:%S %p",
+        "%b %d, %Y %I:%M:%S %p",
+        "%b %d, %Y, %H:%M:%S",
+        "%d %b %Y, %H:%M:%S",
+        "%Y/%m/%d %H:%M:%S",
+        "%m/%d/%Y",
+    )
+    for fmt in formats:
+        try:
+            dt = datetime.datetime.strptime(cleaned, fmt)
+            return dt.strftime("%Y-%m-%d")
+        except ValueError:
+            continue
+    return None
+
+
+def _parse_strava_csv_runs(csv_text: str) -> list[tuple]:
+    """Parse running activities from Strava's official activities.csv export."""
+    reader = csv.DictReader(io.StringIO(csv_text))
+    if not reader.fieldnames:
+        return []
+
+    rows = []
+    for idx, row in enumerate(reader):
+        if idx >= 5000:
+            break
+        sport = (
+            row.get("Activity Type")
+            or row.get("Sport Type")
+            or row.get("Type")
+            or ""
+        ).strip()
+        if sport.lower() not in STRAVA_RUN_SPORTS:
+            continue
+
+        iso_date = _parse_strava_date(row.get("Activity Date") or row.get("Start Date") or "")
+        if not iso_date:
+            continue
+
+        raw_dist = (row.get("Distance") or "").replace(",", "").strip()
+        try:
+            dist_val = float(raw_dist)
+        except ValueError:
+            continue
+        if not math.isfinite(dist_val) or dist_val <= 0:
+            continue
+        # Strava CSV exports Distance in km (typically < 100), whereas API meters are > 200
+        dist_km = dist_val / 1000.0 if dist_val > 250 else dist_val
+        if dist_km <= 0 or dist_km > 250:
+            continue
+
+        raw_time = (row.get("Moving Time") or row.get("Elapsed Time") or "0").replace(",", "").strip()
+        try:
+            moving_sec = max(0, int(float(raw_time)))
+        except ValueError:
+            moving_sec = 0
+
+        raw_elev = (row.get("Elevation Gain") or "0").replace(",", "").strip()
+        try:
+            elev_m = max(0.0, round(float(raw_elev), 1))
+        except ValueError:
+            elev_m = 0.0
+
+        raw_hr = (row.get("Average Heart Rate") or "").replace(",", "").strip()
+        avg_hr = None
+        if raw_hr:
+            try:
+                hr_val = float(raw_hr)
+                if 30 <= hr_val <= 240:
+                    avg_hr = round(hr_val, 1)
+            except ValueError:
+                pass
+
+        raw_id = (row.get("Activity ID") or "").strip()
+        if raw_id and ACTIVITY_ID_PATTERN.match(raw_id):
+            activity_id = raw_id
+        else:
+            digest = hashlib.sha256(
+                f"{iso_date}:{round(dist_km, 2)}:{moving_sec}".encode("utf-8")
+            ).hexdigest()[:16]
+            activity_id = f"csv-{digest}"
+
+        name = (row.get("Activity Name") or "Strava Run").strip()[:120] or "Strava Run"
+        rows.append(
+            (
+                activity_id,
+                name,
+                sport[:32],
+                iso_date,
+                round(dist_km, 2),
+                moving_sec,
+                elev_m,
+                avg_hr,
+                "csv",
+            )
+        )
+    return rows
 
 
 def check_rate_limit(client_ip: str) -> bool:
@@ -424,7 +721,7 @@ class TrackerRequestHandler(BaseHTTPRequestHandler):
             f"{cookie_name}={signed_session}",
             "Path=/",
             "HttpOnly",
-            "SameSite=Strict",
+            "SameSite=Lax",
             f"Max-Age={SESSION_TTL_SECONDS}",
         ]
         if self._is_https():
@@ -453,6 +750,354 @@ class TrackerRequestHandler(BaseHTTPRequestHandler):
         if not provided_csrf or not expected_csrf:
             return False
         return hmac.compare_digest(provided_csrf, expected_csrf)
+
+    def _get_safe_base_url(self) -> str:
+        """Return a validated base URL for OAuth callbacks (prevents Host header injection)."""
+        env_base = os.environ.get("APP_BASE_URL", "").strip().rstrip("/")
+        if env_base.startswith(("https://", "http://127.0.0.1", "http://localhost")):
+            return env_base
+        host = (self.headers.get("Host") or "127.0.0.1:8080").strip().lower()
+        if not ALLOWED_HOST_PATTERN.match(host):
+            host = "127.0.0.1:8080"
+        scheme = "https" if self._is_https() or host.endswith(".run.app") else "http"
+        return f"{scheme}://{host}"
+
+    def _send_redirect(
+        self,
+        location: str,
+        signed_session: str | None = None,
+        is_new_session: bool = False,
+    ) -> None:
+        self.send_response(302)
+        self.send_header("Location", location)
+        self.send_header("Content-Length", "0")
+        self._send_security_headers(is_api=True)
+        if is_new_session and signed_session:
+            self._set_session_cookie(signed_session)
+        self.end_headers()
+
+    def _get_strava_status_payload(self) -> dict:
+        client_id, client_secret = get_strava_config()
+        configured = bool(client_id and client_secret)
+        base_url = self._get_safe_base_url()
+        callback_host = urlparse(base_url).hostname or "127.0.0.1"
+        with _db_lock:
+            conn = sqlite3.connect(DB_PATH)
+            try:
+                cur = conn.cursor()
+                cur.execute(
+                    "SELECT athlete_name, last_synced_at FROM strava_auth WHERE id = 1"
+                )
+                row = cur.fetchone()
+                state_data = _read_state_from_conn(conn)
+            finally:
+                conn.close()
+        return {
+            "configured": configured,
+            "connected": bool(row),
+            "athleteName": str(row[0]) if row else "",
+            "lastSyncedAt": int(row[1]) if row else 0,
+            "callbackDomain": callback_host,
+            "activities": state_data.get("stravaActivities", []),
+        }
+
+    def _refresh_strava_token_if_needed(self, conn: sqlite3.Connection) -> str | None:
+        """Return a valid Strava access token, refreshing server-side if near expiry."""
+        client_id, client_secret = get_strava_config()
+        if not client_id or not client_secret:
+            return None
+        cur = conn.cursor()
+        cur.execute(
+            "SELECT access_token, refresh_token, expires_at FROM strava_auth WHERE id = 1"
+        )
+        row = cur.fetchone()
+        if not row:
+            return None
+        access_token, refresh_token, expires_at = str(row[0]), str(row[1]), int(row[2])
+        if expires_at > int(time.time()) + 120:
+            return access_token
+
+        token_resp = _strava_https_json(
+            "https://www.strava.com/oauth/token",
+            method="POST",
+            form_data={
+                "client_id": client_id,
+                "client_secret": client_secret,
+                "grant_type": "refresh_token",
+                "refresh_token": refresh_token,
+            },
+        )
+        if not isinstance(token_resp, dict) or not token_resp.get("access_token"):
+            raise RuntimeError("Strava token refresh failed")
+        new_access = str(token_resp["access_token"])
+        new_refresh = str(token_resp.get("refresh_token", refresh_token))
+        new_expires = int(token_resp.get("expires_at", int(time.time()) + 18000))
+        conn.execute(
+            """
+            UPDATE strava_auth
+            SET access_token = ?, refresh_token = ?, expires_at = ?
+            WHERE id = 1
+            """,
+            (new_access, new_refresh, new_expires),
+        )
+        conn.commit()
+        return new_access
+
+    def _sync_strava_activities_server_side(self) -> tuple[int, list[dict], int]:
+        """Fetch running activities from Strava API v3 and upsert into SQLite."""
+        with _db_lock:
+            conn = sqlite3.connect(DB_PATH)
+            try:
+                access_token = self._refresh_strava_token_if_needed(conn)
+            finally:
+                conn.close()
+        if not access_token:
+            raise PermissionError("Strava account is not connected")
+
+        query = urlencode({"after": str(STRAVA_FETCH_AFTER_EPOCH), "per_page": "200"})
+        raw_items = _strava_https_json(
+            f"https://www.strava.com/api/v3/athlete/activities?{query}",
+            method="GET",
+            headers={"Authorization": f"Bearer {access_token}"},
+        )
+        if not isinstance(raw_items, list):
+            raise RuntimeError("Unexpected Strava activities response")
+
+        rows = []
+        for item in raw_items[:500]:
+            if not isinstance(item, dict):
+                continue
+            sport = str(item.get("sport_type") or item.get("type") or "").strip()
+            if sport.lower() not in STRAVA_RUN_SPORTS:
+                continue
+            aid = str(item.get("id", "")).strip()
+            if not ACTIVITY_ID_PATTERN.match(aid):
+                continue
+            start_local = str(item.get("start_date_local") or item.get("start_date") or "")
+            iso_date = start_local[:10]
+            if not ISO_DATE_PATTERN.match(iso_date):
+                continue
+            dist_m = item.get("distance", 0)
+            if not isinstance(dist_m, (int, float)) or not math.isfinite(dist_m) or dist_m <= 0:
+                continue
+            dist_km = round(float(dist_m) / 1000.0, 2)
+            if dist_km <= 0 or dist_km > 250:
+                continue
+            mtime = item.get("moving_time", 0)
+            moving_sec = max(0, int(mtime)) if isinstance(mtime, (int, float)) else 0
+            elev = item.get("total_elevation_gain", 0)
+            elev_m = max(0.0, round(float(elev), 1)) if isinstance(elev, (int, float)) else 0.0
+            hr = item.get("average_heartrate")
+            avg_hr = (
+                round(float(hr), 1)
+                if isinstance(hr, (int, float)) and 30 <= float(hr) <= 240
+                else None
+            )
+            name = str(item.get("name", "Strava Run")).strip()[:120] or "Strava Run"
+            rows.append((aid, name, sport[:32], iso_date, dist_km, moving_sec, elev_m, avg_hr, "oauth"))
+
+        now_ms = int(time.time() * 1000)
+        with _db_lock:
+            conn = sqlite3.connect(DB_PATH)
+            try:
+                if rows:
+                    conn.executemany(
+                        """
+                        INSERT INTO strava_activities (
+                            activity_id, name, sport_type, start_date, distance_km,
+                            moving_time_sec, elev_gain_m, avg_hr, source
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        ON CONFLICT(activity_id) DO UPDATE SET
+                            name = excluded.name,
+                            sport_type = excluded.sport_type,
+                            start_date = excluded.start_date,
+                            distance_km = excluded.distance_km,
+                            moving_time_sec = excluded.moving_time_sec,
+                            elev_gain_m = excluded.elev_gain_m,
+                            avg_hr = excluded.avg_hr,
+                            source = excluded.source
+                        """,
+                        rows,
+                    )
+                conn.execute(
+                    "UPDATE strava_auth SET last_synced_at = ? WHERE id = 1",
+                    (now_ms,),
+                )
+                conn.commit()
+                _save_snapshot(conn)
+                activities = _read_state_from_conn(conn).get("stravaActivities", [])
+            finally:
+                conn.close()
+        return len(rows), activities, now_ms
+
+    def _handle_strava_connect(self, signed_session: str, is_new_session: bool) -> None:
+        client_id, client_secret = get_strava_config()
+        if not client_id or not client_secret:
+            self._send_redirect("/?strava=not_configured", signed_session, is_new_session)
+            return
+        redirect_uri = f"{self._get_safe_base_url()}/api/strava/callback"
+        oauth_state = create_oauth_state(signed_session)
+        params = urlencode(
+            {
+                "client_id": client_id,
+                "response_type": "code",
+                "redirect_uri": redirect_uri,
+                "approval_prompt": "auto",
+                "scope": "activity:read_all",
+                "state": oauth_state,
+            }
+        )
+        self._send_redirect(
+            f"https://www.strava.com/oauth/authorize?{params}",
+            signed_session=signed_session,
+            is_new_session=is_new_session,
+        )
+
+    def _handle_strava_callback(self, query_str: str, signed_session: str) -> None:
+        params = parse_qs(query_str)
+        if params.get("error"):
+            self._send_redirect("/?strava=denied")
+            return
+        code = (params.get("code") or [""])[0].strip()
+        state_param = (params.get("state") or [""])[0].strip()
+        if not code or not verify_oauth_state(signed_session, state_param):
+            self._send_redirect("/?strava=invalid_state")
+            return
+
+        client_id, client_secret = get_strava_config()
+        if not client_id or not client_secret:
+            self._send_redirect("/?strava=not_configured")
+            return
+
+        try:
+            token_resp = _strava_https_json(
+                "https://www.strava.com/oauth/token",
+                method="POST",
+                form_data={
+                    "client_id": client_id,
+                    "client_secret": client_secret,
+                    "code": code,
+                    "grant_type": "authorization_code",
+                },
+            )
+            if not isinstance(token_resp, dict) or not token_resp.get("access_token"):
+                self._send_redirect("/?strava=error")
+                return
+
+            athlete = token_resp.get("athlete") or {}
+            athlete_id = str(athlete.get("id", "athlete"))[:32]
+            # Minimize PII: store first name only
+            first_name = str(athlete.get("firstname", "Runner")).strip()[:40] or "Runner"
+            access_token = str(token_resp["access_token"])
+            refresh_token = str(token_resp.get("refresh_token", ""))
+            expires_at = int(token_resp.get("expires_at", int(time.time()) + 18000))
+            now_ms = int(time.time() * 1000)
+
+            with _db_lock:
+                conn = sqlite3.connect(DB_PATH)
+                try:
+                    conn.execute(
+                        """
+                        INSERT INTO strava_auth (
+                            id, athlete_id, athlete_name, access_token,
+                            refresh_token, expires_at, last_synced_at
+                        ) VALUES (1, ?, ?, ?, ?, ?, ?)
+                        ON CONFLICT(id) DO UPDATE SET
+                            athlete_id = excluded.athlete_id,
+                            athlete_name = excluded.athlete_name,
+                            access_token = excluded.access_token,
+                            refresh_token = excluded.refresh_token,
+                            expires_at = excluded.expires_at,
+                            last_synced_at = excluded.last_synced_at
+                        """,
+                        (athlete_id, first_name, access_token, refresh_token, expires_at, now_ms),
+                    )
+                    conn.commit()
+                finally:
+                    conn.close()
+
+            # Immediately pull runs after connecting
+            self._sync_strava_activities_server_side()
+            self._send_redirect("/?strava=connected")
+        except (urllib.error.URLError, OSError, ValueError, RuntimeError, sqlite3.Error):
+            logger.exception("Strava OAuth callback exchange failed")
+            self._send_redirect("/?strava=error")
+
+    def _handle_strava_sync(self) -> None:
+        try:
+            count, activities, synced_at = self._sync_strava_activities_server_side()
+            self._send_json(
+                200,
+                {
+                    "ok": True,
+                    "syncedCount": count,
+                    "lastSyncedAt": synced_at,
+                    "activities": activities,
+                },
+            )
+        except PermissionError:
+            self._send_json(400, {"error": "Connect your Strava account first."})
+        except (urllib.error.URLError, OSError, ValueError, RuntimeError):
+            logger.exception("Strava API sync failed")
+            self._send_json(502, {"error": "Could not reach Strava API. Please try again."})
+
+    def _handle_strava_import_csv(self, data: dict) -> None:
+        csv_text = data.get("csvText")
+        if not isinstance(csv_text, str) or not csv_text.strip():
+            self._send_json(400, {"error": "CSV file content is required."})
+            return
+        rows = _parse_strava_csv_runs(csv_text)
+        if not rows:
+            self._send_json(
+                400,
+                {"error": "No valid running activities found in that CSV file."},
+            )
+            return
+        with _db_lock:
+            conn = sqlite3.connect(DB_PATH)
+            try:
+                conn.executemany(
+                    """
+                    INSERT INTO strava_activities (
+                        activity_id, name, sport_type, start_date, distance_km,
+                        moving_time_sec, elev_gain_m, avg_hr, source
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(activity_id) DO UPDATE SET
+                        name = excluded.name,
+                        sport_type = excluded.sport_type,
+                        start_date = excluded.start_date,
+                        distance_km = excluded.distance_km,
+                        moving_time_sec = excluded.moving_time_sec,
+                        elev_gain_m = excluded.elev_gain_m,
+                        avg_hr = excluded.avg_hr,
+                        source = excluded.source
+                    """,
+                    rows,
+                )
+                conn.commit()
+                _save_snapshot(conn)
+                activities = _read_state_from_conn(conn).get("stravaActivities", [])
+            finally:
+                conn.close()
+        self._send_json(
+            200,
+            {"ok": True, "importedCount": len(rows), "activities": activities},
+        )
+
+    def _handle_strava_disconnect(self, data: dict) -> None:
+        clear_activities = bool(data.get("clearActivities", False))
+        with _db_lock:
+            conn = sqlite3.connect(DB_PATH)
+            try:
+                conn.execute("DELETE FROM strava_auth")
+                if clear_activities:
+                    conn.execute("DELETE FROM strava_activities")
+                conn.commit()
+                _save_snapshot(conn)
+                activities = _read_state_from_conn(conn).get("stravaActivities", [])
+            finally:
+                conn.close()
+        self._send_json(200, {"ok": True, "activities": activities})
 
     def do_GET(self) -> None:
         client_ip = self.client_address[0] if self.client_address else "unknown"
@@ -495,6 +1140,29 @@ class TrackerRequestHandler(BaseHTTPRequestHandler):
                 self._send_json(500, {"error": "Internal server error"})
             return
 
+        if route == "/api/strava/status":
+            try:
+                payload = self._get_strava_status_payload()
+                payload["csrfToken"] = csrf_token
+                self._send_json(
+                    200,
+                    payload,
+                    signed_session=signed_session,
+                    is_new_session=is_new_session,
+                )
+            except sqlite3.Error:
+                logger.exception("Database error while reading Strava status")
+                self._send_json(500, {"error": "Internal server error"})
+            return
+
+        if route == "/api/strava/connect":
+            self._handle_strava_connect(signed_session, is_new_session)
+            return
+
+        if route == "/api/strava/callback":
+            self._handle_strava_callback(parsed.query, signed_session)
+            return
+
         # Serve static files safely
         self._serve_static(route, signed_session, is_new_session)
 
@@ -514,12 +1182,16 @@ class TrackerRequestHandler(BaseHTTPRequestHandler):
             )
             return
 
+        parsed = urlparse(self.path)
+        route = parsed.path
+
         content_length_str = self.headers.get("Content-Length", "0")
         if not content_length_str.isdigit():
             self._send_json(400, {"error": "Invalid Content-Length header"})
             return
         content_length = int(content_length_str)
-        if content_length <= 0 or content_length > MAX_BODY_BYTES:
+        max_allowed = MAX_CSV_BODY_BYTES if route == "/api/strava/import-csv" else MAX_BODY_BYTES
+        if content_length <= 0 or content_length > max_allowed:
             self._send_json(400, {"error": "Request payload size out of bounds"})
             return
 
@@ -533,9 +1205,6 @@ class TrackerRequestHandler(BaseHTTPRequestHandler):
             self._send_json(400, {"error": "Malformed JSON payload"})
             return
 
-        parsed = urlparse(self.path)
-        route = parsed.path
-
         try:
             if route == "/api/toggle":
                 self._handle_toggle(data)
@@ -547,6 +1216,12 @@ class TrackerRequestHandler(BaseHTTPRequestHandler):
                 self._handle_swap(data)
             elif route == "/api/sync":
                 self._handle_sync(data)
+            elif route == "/api/strava/sync":
+                self._handle_strava_sync()
+            elif route == "/api/strava/import-csv":
+                self._handle_strava_import_csv(data)
+            elif route == "/api/strava/disconnect":
+                self._handle_strava_disconnect(data)
             else:
                 self._send_json(404, {"error": "Endpoint not found"})
         except sqlite3.Error:

@@ -3,306 +3,640 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, viewport-fit=cover">
-  <meta name="theme-color" content="#08100e">
+  <meta name="theme-color" content="#090a0d">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <title>Target Half Marathon — 7-Week Training Tracker</title>
+  <title>Target Half Marathon — 7-Week Training Studio</title>
   <link rel="manifest" href="/static/manifest.json">
   <link rel="stylesheet" href="/static/styles.css">
 </head>
 <body>
-  <div class="ambient-bg" aria-hidden="true"></div>
+  <div class="track-atmosphere" aria-hidden="true"></div>
+  <div class="drawer-scrim hidden" id="drawer-scrim" aria-hidden="true"></div>
 
-  <div class="app-shell">
-    <!-- Top Sticky Glass Header -->
-    <header class="app-header">
-      <div class="header-top">
-        <div class="brand-group">
-          <div class="badge-row">
-            <span class="race-badge">21.1 KM • JAN 24, 2027</span>
-            <span class="countdown-badge" id="race-countdown-badge">49 DAYS TO RACE</span>
-          </div>
-          <div class="title-row">
-            <span class="brand-emblem" aria-hidden="true">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                <circle cx="12" cy="12" r="9"></circle>
-                <circle cx="12" cy="12" r="5"></circle>
-                <circle cx="12" cy="12" r="1.5" fill="currentColor"></circle>
-              </svg>
-            </span>
-            <h1 class="app-title">Target Half Marathon</h1>
-          </div>
-          <p class="app-subtitle">7-Week Plan • Dec 7 – Jan 24 • 3 Runs • 3 Gym • 1 Rest</p>
-        </div>
-
-        <div class="header-actions">
-          <button type="button" id="btn-theme-toggle" class="btn-icon-theme" title="Toggle Light / Dark Theme" aria-label="Toggle Light or Dark Theme">
-            ☀ Light
-          </button>
-          <button type="button" id="btn-today" class="btn-pill-today" title="Jump to Today / Current Day">
-            Today
-          </button>
-        </div>
-      </div>
-
-      <!-- Overall Progress Strip -->
-      <div class="overall-stats-bar">
-        <div class="stat-metric">
-          <span class="stat-label">Days Done</span>
-          <span class="stat-value" id="stat-days-done">0 / 49</span>
-        </div>
-        <div class="stat-divider"></div>
-        <div class="stat-metric">
-          <span class="stat-label">Sessions</span>
-          <span class="stat-value" id="stat-items-done">0 / 0</span>
-        </div>
-        <div class="stat-divider"></div>
-        <div class="stat-metric">
-          <span class="stat-label">Run Volume</span>
-          <span class="stat-value" id="stat-km-done">0 / 152.1 km</span>
-        </div>
-        <div class="stat-divider"></div>
-        <div class="stat-metric stat-metric-sync">
-          <span class="stat-label">Sync</span>
-          <span class="sync-pill">
-            <span class="sync-dot" id="sync-dot" aria-hidden="true"></span>
-            <span class="stat-value sync-indicator" id="sync-status">Ready</span>
+  <div class="studio-layout">
+    <!-- ============================================================
+         FIXED SIDEBAR (Desktop) / SLIDE-OUT DRAWER (Mobile)
+         ============================================================ -->
+    <aside class="sidebar" id="app-sidebar" aria-label="Primary Sidebar Navigation">
+      <div class="sidebar-top">
+        <div class="sidebar-brand">
+          <span class="brand-mark" aria-hidden="true">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="3" y="6" width="18" height="12" rx="6"></rect>
+              <rect x="7" y="9.5" width="10" height="5" rx="2.5"></rect>
+            </svg>
           </span>
+          <div class="brand-copy">
+            <h1 class="brand-title">Target Half Marathon</h1>
+            <span class="brand-sub">21.1 KM • JAN 24, 2027</span>
+          </div>
+          <button type="button" class="sidebar-close-btn" id="btn-close-sidebar" aria-label="Close navigation menu">
+            ✕
+          </button>
+        </div>
+
+        <!-- Compact Momentum Summary inside Sidebar -->
+        <div class="sidebar-momentum">
+          <div class="momentum-row">
+            <span class="momentum-countdown" id="sidebar-countdown">49 DAYS TO RACE</span>
+            <span class="momentum-pct" id="sidebar-pct">0%</span>
+          </div>
+          <div class="momentum-track">
+            <div class="momentum-fill" id="sidebar-progress-fill"></div>
+          </div>
+          <div class="momentum-meta">
+            <span id="sidebar-km">0 / 152.1 km</span>
+            <span id="sidebar-days">0 / 49 days</span>
+          </div>
         </div>
       </div>
-      <div class="overall-progress-wrap">
-        <div class="overall-progress-track" aria-label="Overall program completion">
-          <div class="overall-progress-fill" id="overall-progress-fill"></div>
-        </div>
-        <span class="overall-progress-pct" id="overall-progress-pct">0%</span>
-      </div>
-    </header>
 
-    <!-- Main Scrollable Content Area -->
-    <main class="app-main">
-      <!-- TAB 1: DAILY WORKOUT TRACKER (Default) -->
-      <section id="view-daily" class="tab-view active" aria-label="Daily Workout Log">
-        <!-- Week Selector Strip -->
-        <div class="selector-section">
-          <div class="selector-header">
-            <span class="selector-label">7 Weeks to Race Day</span>
-            <span class="week-date-range" id="selected-week-dates">Week 1 • Dec 7 – Dec 13</span>
-          </div>
-          <div class="week-pills-scroll" id="week-pills-container" role="tablist" aria-label="Training Weeks"></div>
-        </div>
+      <!-- Navigation Menu -->
+      <nav class="sidebar-nav" aria-label="Training Sections">
+        <span class="nav-section-label">TRAINING</span>
 
-        <!-- Phase Info Banner -->
-        <div class="phase-banner" id="phase-banner">
-          <div class="phase-banner-top">
-            <span class="phase-period-tag" id="phase-period-tag">Weeks 1–3 • Steady Base Build</span>
-            <span class="phase-gym-tag" id="phase-gym-tag">Gym: 3 sets (A, B, C)</span>
-            <span class="phase-km-tag" id="phase-km-tag">Run Target: 16 km</span>
-          </div>
-          <p class="phase-goal-text" id="phase-goal-text">Establish your 6-day rhythm, keep all runs conversational (8:45–9:30/km), and build Sunday's long run 8 → 10 → 12 km.</p>
-        </div>
-
-        <!-- 7-Day Selector Strip (Mon–Sun) -->
-        <div class="day-tabs-grid" id="day-tabs-container" role="tablist" aria-label="Days of Week"></div>
-
-        <!-- Active Day Workout Card -->
-        <div class="day-card" id="active-day-card">
-          <div class="day-card-header">
-            <div class="day-meta">
-              <div class="day-date-row">
-                <span class="day-date-badge" id="day-date-badge">Mon, Dec 7</span>
-                <span class="day-category-pill" id="day-category-pill">Gym A</span>
-                <span class="day-duration-badge" id="day-duration-badge">~45 min</span>
-                <span class="day-swapped-badge hidden" id="day-swapped-badge"></span>
-              </div>
-              <h2 class="day-title" id="day-title">Gym A: Upper Body &amp; Core</h2>
-              <p class="day-purpose" id="day-purpose">Day after long run — keep it light on legs</p>
-            </div>
-            <div class="day-header-actions">
-              <button type="button" id="btn-swap-routine" class="btn-swap-routine" aria-expanded="false" aria-controls="swap-routine-panel" title="Swap this day's routine with another day in the same week">
-                ⇄ Swap
-              </button>
-              <button type="button" id="btn-complete-day" class="btn-complete-day">
-                Mark Day Done
-              </button>
-            </div>
-          </div>
-
-          <!-- Session Quick-Facts Strip -->
-          <div class="quick-facts-grid" id="day-quick-facts"></div>
-
-          <!-- Swap Routine Picker Panel (Within Same Week) -->
-          <div class="swap-routine-panel hidden" id="swap-routine-panel" role="region" aria-label="Swap routine within this week">
-            <div class="swap-panel-header">
-              <span class="swap-panel-title" id="swap-panel-title">Swap routine with another day in this week:</span>
-              <div class="swap-panel-actions">
-                <button type="button" id="btn-reset-week-swaps" class="btn-reset-swaps hidden">Reset Week</button>
-                <button type="button" id="btn-close-swap-panel" class="btn-close-swap" aria-label="Close swap menu">✕</button>
-              </div>
-            </div>
-            <div class="swap-days-grid" id="swap-days-grid"></div>
-          </div>
-
-          <!-- Day Progress Bar -->
-          <div class="day-progress-row">
-            <div class="day-progress-track">
-              <div class="day-progress-fill" id="day-progress-fill"></div>
-            </div>
-            <span class="day-progress-label" id="day-progress-label">0 of 6 done</span>
-          </div>
-
-          <!-- Tap-to-Complete Exercise List -->
-          <div class="exercise-list-hint">
-            <span>Tap any workout or exercise to check off</span>
-            <span class="hint-pill">Sets • Pace • Fuelling</span>
-          </div>
-          <div class="exercise-list" id="exercise-list-container"></div>
-
-          <!-- Optional Daily Quick Note -->
-          <div class="day-note-box">
-            <label for="day-note-input" class="day-note-label">Training Log (pace, weights, soreness, or how fuelling felt)</label>
-            <div class="day-note-row">
-              <input
-                type="text"
-                id="day-note-input"
-                class="day-note-input"
-                maxlength="500"
-                placeholder="e.g., 4 km @ 9:05/km, felt conversational, legs fresh..."
-              >
-              <button type="button" id="btn-save-note" class="btn-save-note">Save</button>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <!-- TAB 2: 7-WEEK CALENDAR OVERVIEW -->
-      <section id="view-calendar" class="tab-view" aria-label="7-Week Calendar">
-        <div class="section-intro-card">
-          <div class="section-intro-top">
-            <div>
-              <span class="guide-kicker">ROADMAP • DEC 7 – JAN 24</span>
-              <h2 class="section-heading">7-Week Build to 21.1 km</h2>
-            </div>
-            <button type="button" id="btn-print-calendar" class="btn-print-cal" title="Print a clean calendar sheet">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <polyline points="6 9 6 2 18 2 18 9"></polyline>
-                <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path>
-                <rect x="6" y="14" width="12" height="8"></rect>
-              </svg>
-              <span>Print</span>
-            </button>
-          </div>
-          <p class="section-subtext">
-            Long runs build 8 → 10 → 12 → 10 (easier) → 14 (fuel) → 16 (peak) → 21.1 km Race Day. Tap any week bar or day cell to open its checklist.
-          </p>
-          <div class="volume-chart-wrap" id="volume-chart-container" aria-label="Weekly mileage progression chart"></div>
-          <div class="chart-legend" aria-hidden="true">
-            <span class="legend-item"><span class="legend-dot dot-build"></span>Build</span>
-            <span class="legend-item"><span class="legend-dot dot-easier"></span>Easier (Wk 4)</span>
-            <span class="legend-item"><span class="legend-dot dot-peak"></span>Peak (Wk 6)</span>
-            <span class="legend-item"><span class="legend-dot dot-race"></span>Race (Wk 7)</span>
-          </div>
-        </div>
-        <div class="calendar-weeks-list" id="calendar-weeks-container"></div>
-      </section>
-
-      <!-- TAB 3: COACH PLAN & GUIDES -->
-      <section id="view-guides" class="tab-view" aria-label="Coach Plan & Training Guides">
-        <!-- Plan Objective -->
-        <div class="guide-card highlight-card">
-          <span class="guide-kicker">TARGET HALF MARATHON</span>
-          <h2 class="guide-title">7-Week Plan to 21.1 km (Jan 24, 2027)</h2>
-          <p class="guide-body" id="guide-objective-text"></p>
-        </div>
-
-        <!-- Section 1: Weekly Schedule -->
-        <div class="guide-card">
-          <h2 class="guide-title">1. Weekly Rhythm (3 Runs • 3 Gym • 1 Rest)</h2>
-          <p class="guide-note" id="guide-why-structure"></p>
-          <div class="guide-stack" id="guide-weekly-structure"></div>
-        </div>
-
-        <!-- Section 2: Running Pace & Fuelling Guide -->
-        <div class="guide-card">
-          <h2 class="guide-title">2. Pace, Walk Breaks &amp; Fuelling Guide</h2>
-          <div class="guide-stack" id="guide-pace-list"></div>
-        </div>
-
-        <!-- Section 3: Adjustments & Safety Rules -->
-        <div class="guide-card">
-          <h2 class="guide-title">3. Adjustments &amp; Golden Rules</h2>
-          <div class="guide-stack" id="guide-adjustments-list"></div>
-        </div>
-
-        <!-- Section 4: Detailed Gym Sessions (A, B, C) -->
-        <div class="guide-card">
-          <h2 class="guide-title">4. Gym Sessions (Gym A, B &amp; C)</h2>
-          <p class="guide-note" id="guide-strength-principle"></p>
-          <div class="effort-callout" id="guide-strength-effort"></div>
-          <div class="strength-sessions-stack" id="guide-strength-sessions"></div>
-        </div>
-
-        <!-- Section 5: 7-Week Mileage Progression Table -->
-        <div class="guide-card">
-          <h2 class="guide-title">5. 7-Week Run Mileage Table</h2>
-          <div class="mileage-table-wrap" id="guide-mileage-table"></div>
-        </div>
-
-        <!-- Section 6: Phase Periodization -->
-        <div class="guide-card">
-          <h2 class="guide-title">6. Training Phases &amp; Taper</h2>
-          <div class="guide-stack" id="guide-phases-list"></div>
-        </div>
-
-        <!-- Backup & Restore Card -->
-        <div class="guide-card">
-          <h2 class="guide-title">Backup &amp; Restore Progress</h2>
-          <p class="guide-note">
-            Your progress automatically syncs to both your browser and the cloud database. Export or restore a JSON backup anytime.
-          </p>
-          <div class="backup-actions">
-            <button type="button" id="btn-export-json" class="btn-secondary">Export Progress JSON</button>
-            <label for="input-import-json" class="btn-secondary file-label-btn">Import Progress JSON</label>
-            <input type="file" id="input-import-json" accept="application/json" class="sr-only">
-          </div>
-        </div>
-      </section>
-    </main>
-
-    <!-- Bottom Mobile Navigation Bar -->
-    <nav class="bottom-nav" aria-label="Main Navigation">
-      <button type="button" class="nav-tab active" data-target="view-daily">
-        <span class="nav-icon" aria-hidden="true">
-          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+        <button type="button" class="side-link active" data-target="view-today">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M9 11l3 3L22 4"></path>
             <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"></path>
           </svg>
-        </span>
-        <span class="nav-label">Daily Log</span>
-      </button>
-      <button type="button" class="nav-tab" data-target="view-calendar">
-        <span class="nav-icon" aria-hidden="true">
-          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <span>Today's Workout</span>
+        </button>
+
+        <button type="button" class="side-link" data-target="view-progress">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="18" y1="20" x2="18" y2="10"></line>
+            <line x1="12" y1="20" x2="12" y2="4"></line>
+            <line x1="6" y1="20" x2="6" y2="14"></line>
+          </svg>
+          <span>Progress &amp; Stats</span>
+        </button>
+
+        <button type="button" class="side-link" data-target="view-schedule">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect>
             <line x1="16" y1="2" x2="16" y2="6"></line>
             <line x1="8" y1="2" x2="8" y2="6"></line>
             <line x1="3" y1="10" x2="21" y2="10"></line>
           </svg>
-        </span>
-        <span class="nav-label">7-Wk Plan</span>
-      </button>
-      <button type="button" class="nav-tab" data-target="view-guides">
-        <span class="nav-icon" aria-hidden="true">
-          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"></path>
-            <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"></path>
+          <span>7-Week Schedule</span>
+        </button>
+
+        <button type="button" class="side-link" data-target="view-strava">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline>
           </svg>
-        </span>
-        <span class="nav-label">Coach Guide</span>
-      </button>
-    </nav>
+          <span>Strava Sync</span>
+          <span class="side-badge hidden" id="sidebar-strava-badge">LIVE</span>
+        </button>
+
+        <span class="nav-section-label">PLAYBOOK</span>
+
+        <button type="button" class="side-link" data-target="view-gym">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M6.5 6.5h11"></path>
+            <path d="M6.5 17.5h11"></path>
+            <rect x="3" y="9" width="3.5" height="6" rx="1"></rect>
+            <rect x="17.5" y="9" width="3.5" height="6" rx="1"></rect>
+            <line x1="6.5" y1="12" x2="17.5" y2="12"></line>
+          </svg>
+          <span>Gym A / B / C</span>
+        </button>
+
+        <button type="button" class="side-link" data-target="view-pace">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="9"></circle>
+            <polyline points="12 7 12 12 16 14"></polyline>
+          </svg>
+          <span>Pace Lab &amp; Fuel</span>
+        </button>
+
+        <button type="button" class="side-link" data-target="view-rules">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+          </svg>
+          <span>Rules &amp; Taper</span>
+        </button>
+
+        <span class="nav-section-label">APP</span>
+
+        <button type="button" class="side-link" data-target="view-settings">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+            <polyline points="7 10 12 15 17 10"></polyline>
+            <line x1="12" y1="15" x2="12" y2="3"></line>
+          </svg>
+          <span>Backup &amp; Settings</span>
+        </button>
+      </nav>
+
+      <!-- Sidebar Footer -->
+      <div class="sidebar-footer">
+        <div class="sync-status-row">
+          <span class="sync-dot" id="sync-dot" aria-hidden="true"></span>
+          <span class="sync-text" id="sync-status">Ready</span>
+        </div>
+        <button type="button" id="btn-theme-toggle" class="theme-chip-btn" aria-label="Toggle Light or Dark Theme">
+          ☀ Light
+        </button>
+      </div>
+    </aside>
+
+    <!-- ============================================================
+         MAIN WORKSPACE CANVAS
+         ============================================================ -->
+    <div class="workspace-column">
+      <!-- Slim Mobile Header (hidden on wide desktop) -->
+      <header class="mobile-topbar">
+        <button type="button" class="menu-trigger-btn" id="btn-open-sidebar" aria-label="Open navigation menu" aria-controls="app-sidebar" aria-expanded="false">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="3" y1="6" x2="21" y2="6"></line>
+            <line x1="3" y1="12" x2="21" y2="12"></line>
+            <line x1="3" y1="18" x2="21" y2="18"></line>
+          </svg>
+        </button>
+        <div class="mobile-topbar-title">
+          <span class="mobile-page-name" id="mobile-page-title">Today's Workout</span>
+          <span class="mobile-page-sub" id="mobile-countdown-sub">49 days to Jan 24</span>
+        </div>
+        <button type="button" id="btn-today-mobile" class="pill-btn pill-btn-accent">Today</button>
+      </header>
+
+      <main class="main-canvas">
+
+        <!-- ==========================================================
+             VIEW 1: TODAY'S WORKOUT (Calm, Focused, Uncluttered)
+             ========================================================== -->
+        <section id="view-today" class="page-view active" aria-label="Today's Workout">
+          <div class="page-header-row">
+            <div>
+              <span class="micro-label micro-label-accent" id="today-week-phase-label">WEEK 1 • STEADY BASE BUILD</span>
+              <h2 class="page-title" id="selected-week-dates">Week 1 • Dec 7 – Dec 13</h2>
+            </div>
+            <button type="button" id="btn-today" class="pill-btn">Jump to Today</button>
+          </div>
+
+          <!-- Compact Week Selector Strip -->
+          <div class="week-strip" id="week-pills-container" role="tablist" aria-label="Select Week"></div>
+
+          <!-- Compact 7-Day Selector -->
+          <div class="day-strip" id="day-tabs-container" role="tablist" aria-label="Select Day of Week"></div>
+
+          <!-- Focused Workout Stage Card -->
+          <article class="workout-stage" id="active-day-card">
+            <!-- Discipline Banner -->
+            <div class="stage-banner">
+              <div class="stage-banner-left">
+                <div class="stage-meta-row">
+                  <span class="stage-date-tag" id="day-date-badge">MONDAY • DEC 7</span>
+                  <span class="stage-cat-chip" id="day-category-pill">GYM A</span>
+                  <span class="stage-swapped-chip hidden" id="day-swapped-badge"></span>
+                </div>
+                <h3 class="stage-title" id="day-title">Gym A: Upper Body &amp; Core</h3>
+                <p class="stage-purpose" id="day-purpose">Day after long run — keep it light on legs</p>
+              </div>
+              <div class="stage-hero-metric">
+                <span class="stage-big-num" id="stage-hero-value">~45 min</span>
+                <span class="stage-big-unit" id="stage-hero-unit">3 × 8–12</span>
+              </div>
+            </div>
+
+            <!-- Single Clean Action Toolbar -->
+            <div class="stage-toolbar">
+              <div class="stage-progress-wrap">
+                <div class="stage-progress-meta">
+                  <span class="micro-label">PROGRESS</span>
+                  <span class="stage-progress-count" id="day-progress-label">0 of 6 done</span>
+                </div>
+                <div class="stage-progress-track">
+                  <div class="stage-progress-fill" id="day-progress-fill"></div>
+                </div>
+              </div>
+
+              <div class="stage-action-btns">
+                <button type="button" id="btn-toggle-timer" class="action-btn action-btn-subtle" aria-expanded="false" aria-controls="timer-drawer">
+                  ⏱ Timer
+                </button>
+                <button type="button" id="btn-swap-routine" class="action-btn action-btn-subtle" aria-expanded="false" aria-controls="swap-routine-panel">
+                  ⇄ Swap
+                </button>
+                <button type="button" id="btn-complete-day" class="action-btn action-btn-primary">
+                  Complete Day
+                </button>
+              </div>
+            </div>
+
+            <!-- Contextual Week Alert (Only shown for Week 4, 5-6 Long, or Week 7) -->
+            <div class="context-whisper hidden" id="context-whisper"></div>
+
+            <!-- Matched Strava Run Strip (shown automatically when a Strava run matches this date) -->
+            <div class="strava-day-strip hidden" id="strava-day-strip"></div>
+
+            <!-- Completion Celebration Banner -->
+            <div class="day-complete-banner hidden" id="day-complete-banner" role="status">
+              <span aria-hidden="true">★</span>
+              <span id="day-complete-text">Session locked in!</span>
+            </div>
+
+            <!-- Collapsible Built-in Rest / Walk-Break Timer Drawer -->
+            <div class="tool-drawer hidden" id="timer-drawer" role="region" aria-label="Rest or Walk-Break Timer">
+              <div class="timer-drawer-inner" id="mini-timer-card">
+                <div class="timer-left">
+                  <span class="micro-label" id="timer-context-label">SET REST TIMER</span>
+                  <span class="timer-readout" id="timer-display">01:00</span>
+                </div>
+                <div class="timer-controls">
+                  <button type="button" class="timer-preset-btn active" data-seconds="60">60s</button>
+                  <button type="button" class="timer-preset-btn" data-seconds="90">90s</button>
+                  <button type="button" class="timer-preset-btn" data-seconds="120">2m</button>
+                  <button type="button" id="btn-timer-toggle" class="timer-go-btn">Start</button>
+                  <button type="button" id="btn-timer-reset" class="timer-reset-btn" aria-label="Reset timer">↺</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Collapsible Swap Routine Drawer -->
+            <div class="tool-drawer hidden" id="swap-routine-panel" role="region" aria-label="Swap routine within this week">
+              <div class="swap-drawer-head">
+                <span class="swap-drawer-title" id="swap-panel-title">Swap routine within this week:</span>
+                <div class="swap-drawer-actions">
+                  <button type="button" id="btn-reset-week-swaps" class="btn-reset-swaps hidden">Reset Week</button>
+                  <button type="button" id="btn-close-swap-panel" class="btn-close-swap" aria-label="Close swap menu">✕</button>
+                </div>
+              </div>
+              <div class="swap-days-grid" id="swap-days-grid"></div>
+            </div>
+
+            <!-- Clean Exercise Checklist -->
+            <div class="checklist-section">
+              <div class="exercise-list" id="exercise-list-container"></div>
+            </div>
+
+            <!-- Minimal Training Log Footer -->
+            <div class="log-box">
+              <div class="log-box-head">
+                <label for="day-note-input" class="micro-label">TRAINING LOG</label>
+                <div class="quick-feel-chips">
+                  <button type="button" class="feel-chip" data-tag="Felt strong">Felt strong</button>
+                  <button type="button" class="feel-chip" data-tag="Conversational">Conversational</button>
+                  <button type="button" class="feel-chip" data-tag="Legs heavy">Legs heavy</button>
+                  <button type="button" class="feel-chip" data-tag="Sore >48h">Sore &gt;48h</button>
+                </div>
+              </div>
+              <div class="day-note-row">
+                <input
+                  type="text"
+                  id="day-note-input"
+                  class="day-note-input"
+                  maxlength="500"
+                  placeholder="Optional note (pace, weights, fuelling, how legs felt)..."
+                >
+                <button type="button" id="btn-save-note" class="btn-save-note">Save</button>
+              </div>
+            </div>
+          </article>
+        </section>
+
+        <!-- ==========================================================
+             VIEW 2: PROGRESS & STATS (Stadium Track + Charts)
+             ========================================================== -->
+        <section id="view-progress" class="page-view" aria-label="Progress and Stats">
+          <div class="page-header-row">
+            <div>
+              <span class="micro-label micro-label-accent">TELEMETRY • 7-WEEK BUILD</span>
+              <h2 class="page-title">Progress &amp; Stats</h2>
+            </div>
+          </div>
+
+          <!-- Stadium Track Hero + Telemetry Bento -->
+          <div class="hero-cockpit">
+            <div class="hero-track-panel">
+              <div class="track-visual-wrap">
+                <svg class="stadium-svg" viewBox="0 0 240 132" role="img" aria-label="Overall training progress around a stadium track">
+                  <rect x="10" y="10" width="220" height="112" rx="56" class="track-lane-outer"></rect>
+                  <rect x="26" y="26" width="188" height="80" rx="40" class="track-lane-inner"></rect>
+                  <rect x="18" y="18" width="204" height="96" rx="48" class="track-rail-bg"></rect>
+                  <path
+                    id="track-progress-path"
+                    class="track-rail-fill"
+                    d="M 120 18 L 174 18 A 48 48 0 0 1 174 114 L 66 114 A 48 48 0 0 1 66 18 Z"
+                    pathLength="100"
+                  ></path>
+                  <line x1="120" y1="11" x2="120" y2="25" class="track-finish-tick"></line>
+                </svg>
+                <div class="track-center-readout">
+                  <span class="track-countdown-num" id="race-countdown-num">49</span>
+                  <span class="track-countdown-label" id="race-countdown-label">DAYS TO 21.1K</span>
+                </div>
+              </div>
+              <div class="track-footer-bar">
+                <span class="track-footer-kicker">BLOCK COMPLETION</span>
+                <span class="track-footer-pct" id="overall-progress-pct">0%</span>
+              </div>
+            </div>
+
+            <div class="hero-telemetry-grid">
+              <div class="telemetry-tile">
+                <span class="telemetry-label">DAYS DONE</span>
+                <span class="telemetry-value" id="stat-days-done">0 / 49</span>
+                <span class="telemetry-sub">Dec 7 – Jan 24</span>
+              </div>
+              <div class="telemetry-tile telemetry-tile-km">
+                <span class="telemetry-label">RUN VOLUME</span>
+                <span class="telemetry-value" id="stat-km-done">0 km</span>
+                <span class="telemetry-sub" id="stat-km-target">of 152.1 km</span>
+              </div>
+              <div class="telemetry-tile">
+                <span class="telemetry-label">CHECKLIST</span>
+                <span class="telemetry-value" id="stat-items-done">0 / 0</span>
+                <span class="telemetry-sub">Items Completed</span>
+              </div>
+              <div class="telemetry-tile">
+                <span class="telemetry-label">FULL WEEKS</span>
+                <span class="telemetry-value" id="stat-weeks-done">0 / 7</span>
+                <span class="telemetry-sub">7/7 Days Logged</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- 7-Week Mileage Ramp Chart -->
+          <div class="editorial-card">
+            <div>
+              <span class="micro-label">VOLUME PROGRESSION</span>
+              <h3 class="section-heading">Weekly Run Mileage Ramp</h3>
+            </div>
+            <div class="ramp-chart-shell">
+              <div class="volume-chart-wrap" id="volume-chart-container" aria-label="Weekly mileage progression chart"></div>
+              <div class="chart-legend" aria-hidden="true">
+                <span class="legend-item"><span class="legend-dot dot-build"></span>Build Target</span>
+                <span class="legend-item"><span class="legend-dot dot-easier"></span>Wk 4 Easier</span>
+                <span class="legend-item"><span class="legend-dot dot-peak"></span>Wk 6 Peak</span>
+                <span class="legend-item"><span class="legend-dot dot-race"></span>Wk 7 Race</span>
+                <span class="legend-item"><span class="legend-dot dot-strava"></span>Strava Logged</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- 7-Week Run Mileage Table -->
+          <div class="editorial-card">
+            <div>
+              <span class="micro-label">AT A GLANCE</span>
+              <h3 class="section-heading">7-Week Mileage Breakdown</h3>
+            </div>
+            <div class="mileage-table-wrap" id="guide-mileage-table"></div>
+          </div>
+        </section>
+
+        <!-- ==========================================================
+             VIEW 3: 7-WEEK SCHEDULE (Calendar + Print)
+             ========================================================== -->
+        <section id="view-schedule" class="page-view" aria-label="7-Week Schedule">
+          <div class="page-header-row">
+            <div>
+              <span class="micro-label micro-label-accent">DEC 7, 2026 – JAN 24, 2027</span>
+              <h2 class="page-title">7-Week Schedule</h2>
+            </div>
+            <button type="button" id="btn-print-calendar" class="pill-btn" title="Print a clean 7-week calendar sheet">
+              🖨 Print Plan
+            </button>
+          </div>
+          <p class="page-intro">
+            Long runs progress 8 → 10 → 12 → 10 (easier) → 14 (fuel) → 16 (peak) → 21.1 km Race Day. Tap any day to jump right into its checklist.
+          </p>
+          <div class="calendar-weeks-list" id="calendar-weeks-container"></div>
+        </section>
+
+        <!-- ==========================================================
+             VIEW 3B: STRAVA SYNC (Live OAuth 2.0 + CSV Import)
+             ========================================================== -->
+        <section id="view-strava" class="page-view" aria-label="Strava Sync">
+          <div class="page-header-row">
+            <div>
+              <span class="micro-label micro-label-strava">AUTOMATIC RUN VOLUME SYNC</span>
+              <h2 class="page-title">Strava Sync</h2>
+            </div>
+            <div class="strava-header-actions" id="strava-header-actions"></div>
+          </div>
+
+          <!-- Connection Status & Setup Card -->
+          <div class="editorial-card strava-card">
+            <div class="editorial-card-head">
+              <div>
+                <span class="micro-label">STRAVA API (OAUTH 2.0)</span>
+                <h3 class="section-heading" id="strava-status-heading">Checking connection...</h3>
+              </div>
+              <span class="strava-pill" id="strava-status-pill">Not Connected</span>
+            </div>
+            <p class="section-subtext" id="strava-status-copy">
+              Connect your Strava account to automatically pull running activities from Dec 7 – Jan 24 and sync your real weekly run volume.
+            </p>
+            <div class="strava-actions-row" id="strava-oauth-actions"></div>
+
+            <!-- Setup instructions shown when STRAVA_CLIENT_ID / SECRET are not set -->
+            <div class="strava-setup-box hidden" id="strava-setup-box">
+              <div class="setup-title">Quick 1-Minute Strava API Setup</div>
+              <ol class="setup-steps">
+                <li>Open <strong>strava.com/settings/api</strong> and create an app (set Authorization Callback Domain to <code id="strava-callback-domain">127.0.0.1</code>).</li>
+                <li>Start the server with your Client ID &amp; Secret as environment variables:
+                  <pre class="setup-code">STRAVA_CLIENT_ID=your_id STRAVA_CLIENT_SECRET=your_secret python3 server.py</pre>
+                </li>
+                <li>Refresh this page and click <strong>Connect with Strava</strong> — tokens stay securely on the server.</li>
+              </ol>
+            </div>
+          </div>
+
+          <!-- Summary Stats for Synced Strava Runs -->
+          <div class="strava-summary-grid" id="strava-summary-grid">
+            <div class="telemetry-tile">
+              <span class="telemetry-label">PLAN BLOCK (DEC 7–JAN 24)</span>
+              <span class="telemetry-value strava-val" id="strava-block-km">0 km</span>
+              <span class="telemetry-sub" id="strava-block-runs">0 runs synced</span>
+            </div>
+            <div class="telemetry-tile">
+              <span class="telemetry-label">ALL IMPORTED RUNS</span>
+              <span class="telemetry-value" id="strava-all-km">0 km</span>
+              <span class="telemetry-sub" id="strava-all-runs">0 total runs</span>
+            </div>
+          </div>
+
+          <!-- Instant CSV Import Fallback (No API Keys Needed) -->
+          <div class="editorial-card">
+            <div class="editorial-card-head">
+              <div>
+                <span class="micro-label">NO API KEYS? IMPORT STRAVA EXPORT</span>
+                <h3 class="section-heading">Import Strava activities.csv</h3>
+              </div>
+            </div>
+            <p class="section-subtext">
+              Upload your <code>activities.csv</code> from Strava (Settings → My Account → Download or Delete Your Account). Runs automatically sync into your 7-week volume and match scheduled run days.
+            </p>
+            <div class="backup-actions">
+              <label for="input-strava-csv" class="pill-btn pill-btn-strava file-label-btn">Upload activities.csv</label>
+              <input type="file" id="input-strava-csv" accept=".csv,text/csv" class="sr-only">
+              <button type="button" id="btn-clear-strava" class="pill-btn hidden">Clear Synced Runs</button>
+            </div>
+          </div>
+
+          <!-- Synced Runs Feed -->
+          <div class="editorial-card">
+            <div class="editorial-card-head">
+              <div>
+                <span class="micro-label">ACTIVITY LOG</span>
+                <h3 class="section-heading">Synced Strava Runs</h3>
+              </div>
+              <span class="micro-label" id="strava-feed-count">0 runs</span>
+            </div>
+            <div class="strava-runs-list" id="strava-runs-list"></div>
+          </div>
+        </section>
+
+        <!-- ==========================================================
+             VIEW 4: GYM A / B / C (Dedicated Strength Reference)
+             ========================================================== -->
+        <section id="view-gym" class="page-view" aria-label="Gym Workouts A, B, and C">
+          <div class="page-header-row">
+            <div>
+              <span class="micro-label micro-label-accent">STRENGTH &amp; MOBILITY</span>
+              <h2 class="page-title">Gym A, B &amp; C Sessions</h2>
+            </div>
+            <div class="gym-mode-switch" id="gym-mode-switch" role="tablist" aria-label="Preview gym volume by phase">
+              <button type="button" class="mode-pill active" data-mode="std">Standard</button>
+              <button type="button" class="mode-pill" data-mode="cut">Wk 4 (2 Sets)</button>
+              <button type="button" class="mode-pill" data-mode="taper">Wk 7 (Taper)</button>
+            </div>
+          </div>
+
+          <div class="effort-callout" id="guide-strength-effort"></div>
+          <div class="strength-sessions-stack" id="guide-strength-sessions"></div>
+        </section>
+
+        <!-- ==========================================================
+             VIEW 5: PACE LAB & FUELLING
+             ========================================================== -->
+        <section id="view-pace" class="page-view" aria-label="Pace Lab and Fuelling">
+          <div class="page-header-row">
+            <div>
+              <span class="micro-label micro-label-accent">INTERACTIVE CALCULATOR</span>
+              <h2 class="page-title">Pace Lab &amp; Fuelling</h2>
+            </div>
+          </div>
+
+          <div class="editorial-card pace-lab-card">
+            <div class="editorial-card-head">
+              <div>
+                <span class="micro-label">EASY PACE DIAL (8:45 – 9:30 /KM)</span>
+                <h3 class="section-heading">Calculate Long Run &amp; Race Times</h3>
+              </div>
+              <span class="pace-lab-badge" id="pace-lab-readout">9:00 /km</span>
+            </div>
+            <div class="pace-slider-row">
+              <span class="slider-edge">8:45</span>
+              <input
+                type="range"
+                id="pace-slider"
+                class="pace-slider"
+                min="525"
+                max="570"
+                step="5"
+                value="540"
+                aria-label="Easy run pace in seconds per kilometer"
+              >
+              <span class="slider-edge">9:30</span>
+            </div>
+            <div class="pace-calc-grid" id="pace-calc-grid"></div>
+          </div>
+
+          <div class="editorial-card">
+            <div>
+              <span class="micro-label">RUNNING CUES</span>
+              <h3 class="section-heading">Pace, Walk Breaks &amp; 5 km Fuelling</h3>
+            </div>
+            <div class="guide-stack" id="guide-pace-list"></div>
+          </div>
+        </section>
+
+        <!-- ==========================================================
+             VIEW 6: RULES & TAPER
+             ========================================================== -->
+        <section id="view-rules" class="page-view" aria-label="Rules and Taper Adjustments">
+          <div class="page-header-row">
+            <div>
+              <span class="micro-label micro-label-accent">COACHING PROTOCOL</span>
+              <h2 class="page-title">Rules, Rhythm &amp; Taper</h2>
+            </div>
+          </div>
+
+          <div class="editorial-card">
+            <div>
+              <span class="micro-label">KEY ADJUSTMENTS</span>
+              <h3 class="section-heading">Golden Safety &amp; Taper Rules</h3>
+            </div>
+            <div class="rules-grid" id="guide-adjustments-list"></div>
+          </div>
+
+          <div class="editorial-card">
+            <div>
+              <span class="micro-label">WEEKLY ARCHITECTURE</span>
+              <h3 class="section-heading">Mon – Sun Structure</h3>
+            </div>
+            <p class="section-subtext" id="guide-why-structure"></p>
+            <div class="guide-stack" id="guide-weekly-structure"></div>
+          </div>
+
+          <div class="editorial-card">
+            <div>
+              <span class="micro-label">PERIODIZATION</span>
+              <h3 class="section-heading">7-Week Training Phases</h3>
+            </div>
+            <div class="guide-stack" id="guide-phases-list"></div>
+          </div>
+        </section>
+
+        <!-- ==========================================================
+             VIEW 7: BACKUP & SETTINGS
+             ========================================================== -->
+        <section id="view-settings" class="page-view" aria-label="Backup and Settings">
+          <div class="page-header-row">
+            <div>
+              <span class="micro-label micro-label-accent">PREFERENCES &amp; DATA</span>
+              <h2 class="page-title">Backup &amp; Settings</h2>
+            </div>
+          </div>
+
+          <div class="editorial-card">
+            <div>
+              <span class="micro-label">APPEARANCE</span>
+              <h3 class="section-heading">Theme Mode</h3>
+            </div>
+            <p class="section-subtext">Switch between Carbon Volt Dark and Warm Alabaster Light anytime.</p>
+            <div class="backup-actions">
+              <button type="button" id="btn-theme-dark" class="pill-btn">☾ Carbon Dark</button>
+              <button type="button" id="btn-theme-light" class="pill-btn">☀ Alabaster Light</button>
+            </div>
+          </div>
+
+          <div class="editorial-card">
+            <div>
+              <span class="micro-label">DATA OWNERSHIP</span>
+              <h3 class="section-heading">Export &amp; Restore Progress</h3>
+            </div>
+            <p class="section-subtext">
+              Your checkmarks, notes, and day swaps automatically sync to both your browser and the SQLite database. Export or restore a JSON snapshot anytime.
+            </p>
+            <div class="backup-actions">
+              <button type="button" id="btn-export-json" class="pill-btn pill-btn-accent">Export Progress JSON</button>
+              <label for="input-import-json" class="pill-btn file-label-btn">Import Progress JSON</label>
+              <input type="file" id="input-import-json" accept="application/json" class="sr-only">
+            </div>
+          </div>
+        </section>
+
+      </main>
+    </div>
   </div>
 
-  <!-- Non-blocking Toast Notification -->
+  <!-- Non-blocking Toast -->
   <div id="toast-banner" class="toast-banner" role="status" aria-live="polite"></div>
 
   <script src="/static/program_data.js"></script>
