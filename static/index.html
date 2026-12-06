@@ -3,26 +3,38 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, viewport-fit=cover">
-  <meta name="theme-color" content="#0b1310">
+  <meta name="theme-color" content="#08100e">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <title>Half Marathon 24Jan2027 Run — 8-Week Training Tracker</title>
+  <title>Target Half Marathon — 7-Week Training Tracker</title>
   <link rel="manifest" href="/static/manifest.json">
   <link rel="stylesheet" href="/static/styles.css">
 </head>
 <body>
+  <div class="ambient-bg" aria-hidden="true"></div>
+
   <div class="app-shell">
-    <!-- Top Sticky Header -->
+    <!-- Top Sticky Glass Header -->
     <header class="app-header">
       <div class="header-top">
         <div class="brand-group">
           <div class="badge-row">
             <span class="race-badge">21.1 KM • JAN 24, 2027</span>
-            <span class="countdown-badge" id="race-countdown-badge">54 DAYS TO RACE</span>
+            <span class="countdown-badge" id="race-countdown-badge">49 DAYS TO RACE</span>
           </div>
-          <h1 class="app-title">Half Marathon 24Jan2027 Run</h1>
-          <p class="app-subtitle">First 21.1K • 3 Runs (Z2/Tempo/Long) • 2 Gym • Cricket/Run Flex • 1 Rest</p>
+          <div class="title-row">
+            <span class="brand-emblem" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="9"></circle>
+                <circle cx="12" cy="12" r="5"></circle>
+                <circle cx="12" cy="12" r="1.5" fill="currentColor"></circle>
+              </svg>
+            </span>
+            <h1 class="app-title">Target Half Marathon</h1>
+          </div>
+          <p class="app-subtitle">7-Week Plan • Dec 7 – Jan 24 • 3 Runs • 3 Gym • 1 Rest</p>
         </div>
+
         <div class="header-actions">
           <button type="button" id="btn-theme-toggle" class="btn-icon-theme" title="Toggle Light / Dark Theme" aria-label="Toggle Light or Dark Theme">
             ☀ Light
@@ -37,7 +49,7 @@
       <div class="overall-stats-bar">
         <div class="stat-metric">
           <span class="stat-label">Days Done</span>
-          <span class="stat-value" id="stat-days-done">0 / 56</span>
+          <span class="stat-value" id="stat-days-done">0 / 49</span>
         </div>
         <div class="stat-divider"></div>
         <div class="stat-metric">
@@ -47,16 +59,22 @@
         <div class="stat-divider"></div>
         <div class="stat-metric">
           <span class="stat-label">Run Volume</span>
-          <span class="stat-value" id="stat-km-done">0 / 185.1 km</span>
+          <span class="stat-value" id="stat-km-done">0 / 152.1 km</span>
         </div>
         <div class="stat-divider"></div>
-        <div class="stat-metric">
+        <div class="stat-metric stat-metric-sync">
           <span class="stat-label">Sync</span>
-          <span class="stat-value sync-indicator" id="sync-status">Ready</span>
+          <span class="sync-pill">
+            <span class="sync-dot" id="sync-dot" aria-hidden="true"></span>
+            <span class="stat-value sync-indicator" id="sync-status">Ready</span>
+          </span>
         </div>
       </div>
-      <div class="overall-progress-track" aria-label="Overall program completion">
-        <div class="overall-progress-fill" id="overall-progress-fill"></div>
+      <div class="overall-progress-wrap">
+        <div class="overall-progress-track" aria-label="Overall program completion">
+          <div class="overall-progress-fill" id="overall-progress-fill"></div>
+        </div>
+        <span class="overall-progress-pct" id="overall-progress-pct">0%</span>
       </div>
     </header>
 
@@ -67,8 +85,8 @@
         <!-- Week Selector Strip -->
         <div class="selector-section">
           <div class="selector-header">
-            <span class="selector-label">Select Week (8 Weeks to Race Day)</span>
-            <span class="week-date-range" id="selected-week-dates">Nov 30 – Dec 6</span>
+            <span class="selector-label">7 Weeks to Race Day</span>
+            <span class="week-date-range" id="selected-week-dates">Week 1 • Dec 7 – Dec 13</span>
           </div>
           <div class="week-pills-scroll" id="week-pills-container" role="tablist" aria-label="Training Weeks"></div>
         </div>
@@ -76,11 +94,11 @@
         <!-- Phase Info Banner -->
         <div class="phase-banner" id="phase-banner">
           <div class="phase-banner-top">
-            <span class="phase-period-tag" id="phase-period-tag">Weeks 1–3 • Base &amp; Rhythm</span>
-            <span class="phase-gym-tag" id="phase-gym-tag">2 gym/wk</span>
-            <span class="phase-km-tag" id="phase-km-tag">Target: 16 km</span>
+            <span class="phase-period-tag" id="phase-period-tag">Weeks 1–3 • Steady Base Build</span>
+            <span class="phase-gym-tag" id="phase-gym-tag">Gym: 3 sets (A, B, C)</span>
+            <span class="phase-km-tag" id="phase-km-tag">Run Target: 16 km</span>
           </div>
-          <p class="phase-goal-text" id="phase-goal-text">Lock in 3 weekly runs + 2 gym days; ramp long run smoothly from 8 km to 12 km.</p>
+          <p class="phase-goal-text" id="phase-goal-text">Establish your 6-day rhythm, keep all runs conversational (8:45–9:30/km), and build Sunday's long run 8 → 10 → 12 km.</p>
         </div>
 
         <!-- 7-Day Selector Strip (Mon–Sun) -->
@@ -91,22 +109,26 @@
           <div class="day-card-header">
             <div class="day-meta">
               <div class="day-date-row">
-                <span class="day-date-badge" id="day-date-badge">Mon, Nov 30</span>
-                <span class="day-duration-badge" id="day-duration-badge">55–70 min</span>
+                <span class="day-date-badge" id="day-date-badge">Mon, Dec 7</span>
+                <span class="day-category-pill" id="day-category-pill">Gym A</span>
+                <span class="day-duration-badge" id="day-duration-badge">~45 min</span>
                 <span class="day-swapped-badge hidden" id="day-swapped-badge"></span>
               </div>
-              <h2 class="day-title" id="day-title">Gym 1: Lower Body &amp; Core</h2>
-              <p class="day-purpose" id="day-purpose">Runner leg durability; keep 2–3 RIR</p>
+              <h2 class="day-title" id="day-title">Gym A: Upper Body &amp; Core</h2>
+              <p class="day-purpose" id="day-purpose">Day after long run — keep it light on legs</p>
             </div>
             <div class="day-header-actions">
               <button type="button" id="btn-swap-routine" class="btn-swap-routine" aria-expanded="false" aria-controls="swap-routine-panel" title="Swap this day's routine with another day in the same week">
-                ⇄ Swap Day
+                ⇄ Swap
               </button>
               <button type="button" id="btn-complete-day" class="btn-complete-day">
-                Mark All Done
+                Mark Day Done
               </button>
             </div>
           </div>
+
+          <!-- Session Quick-Facts Strip -->
+          <div class="quick-facts-grid" id="day-quick-facts"></div>
 
           <!-- Swap Routine Picker Panel (Within Same Week) -->
           <div class="swap-routine-panel hidden" id="swap-routine-panel" role="region" aria-label="Swap routine within this week">
@@ -130,21 +152,21 @@
 
           <!-- Tap-to-Complete Exercise List -->
           <div class="exercise-list-hint">
-            <span>Tap any workout or exercise to mark complete</span>
-            <span class="hint-pill">Coach Targets • Pace / HR / Sets</span>
+            <span>Tap any workout or exercise to check off</span>
+            <span class="hint-pill">Sets • Pace • Fuelling</span>
           </div>
           <div class="exercise-list" id="exercise-list-container"></div>
 
           <!-- Optional Daily Quick Note -->
           <div class="day-note-box">
-            <label for="day-note-input" class="day-note-label">Quick Coaching Log (pace, avg HR, weights, cricket overs, or how legs felt)</label>
+            <label for="day-note-input" class="day-note-label">Training Log (pace, weights, soreness, or how fuelling felt)</label>
             <div class="day-note-row">
               <input
                 type="text"
                 id="day-note-input"
                 class="day-note-input"
                 maxlength="500"
-                placeholder="e.g., 4 km Z2 @ 7:45/km avg HR 141 bpm, legs felt light..."
+                placeholder="e.g., 4 km @ 9:05/km, felt conversational, legs fresh..."
               >
               <button type="button" id="btn-save-note" class="btn-save-note">Save</button>
             </div>
@@ -152,69 +174,82 @@
         </div>
       </section>
 
-      <!-- TAB 2: 8-WEEK CALENDAR OVERVIEW -->
-      <section id="view-calendar" class="tab-view" aria-label="8-Week Calendar">
+      <!-- TAB 2: 7-WEEK CALENDAR OVERVIEW -->
+      <section id="view-calendar" class="tab-view" aria-label="7-Week Calendar">
         <div class="section-intro-card">
-          <h2 class="section-heading">8-Week Roadmap to 24 Jan 2027</h2>
+          <div class="section-intro-top">
+            <div>
+              <span class="guide-kicker">ROADMAP • DEC 7 – JAN 24</span>
+              <h2 class="section-heading">7-Week Build to 21.1 km</h2>
+            </div>
+            <button type="button" id="btn-print-calendar" class="btn-print-cal" title="Print a clean calendar sheet">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="6 9 6 2 18 2 18 9"></polyline>
+                <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path>
+                <rect x="6" y="14" width="12" height="8"></rect>
+              </svg>
+              <span>Print</span>
+            </button>
+          </div>
           <p class="section-subtext">
-            Long runs build 8 → 10 → 12 → 10 (cutback) → 14 → 16.5 (peak) → 11 (taper) → 21.1 km Race Day. Tap any day to open its checklist.
+            Long runs build 8 → 10 → 12 → 10 (easier) → 14 (fuel) → 16 (peak) → 21.1 km Race Day. Tap any week bar or day cell to open its checklist.
           </p>
           <div class="volume-chart-wrap" id="volume-chart-container" aria-label="Weekly mileage progression chart"></div>
+          <div class="chart-legend" aria-hidden="true">
+            <span class="legend-item"><span class="legend-dot dot-build"></span>Build</span>
+            <span class="legend-item"><span class="legend-dot dot-easier"></span>Easier (Wk 4)</span>
+            <span class="legend-item"><span class="legend-dot dot-peak"></span>Peak (Wk 6)</span>
+            <span class="legend-item"><span class="legend-dot dot-race"></span>Race (Wk 7)</span>
+          </div>
         </div>
         <div class="calendar-weeks-list" id="calendar-weeks-container"></div>
       </section>
 
       <!-- TAB 3: COACH PLAN & GUIDES -->
-      <section id="view-guides" class="tab-view" aria-label="Coach Plan & Athlete Guides">
+      <section id="view-guides" class="tab-view" aria-label="Coach Plan & Training Guides">
         <!-- Plan Objective -->
         <div class="guide-card highlight-card">
-          <span class="guide-kicker">COACH OBJECTIVE</span>
-          <h2 class="guide-title">Half Marathon 24Jan2027 Run — 21.1 km</h2>
+          <span class="guide-kicker">TARGET HALF MARATHON</span>
+          <h2 class="guide-title">7-Week Plan to 21.1 km (Jan 24, 2027)</h2>
           <p class="guide-body" id="guide-objective-text"></p>
         </div>
 
-        <!-- Athlete Strava Baseline & Best Efforts PRs -->
+        <!-- Section 1: Weekly Schedule -->
         <div class="guide-card">
-          <h2 class="guide-title">Your Strava Baseline &amp; Best Efforts</h2>
-          <div class="athlete-stats-grid" id="guide-athlete-stats"></div>
-          <p class="guide-sub-heading">All-Time Personal Records (Tap to view on Strava)</p>
-          <div class="pr-chips-grid" id="guide-pr-chips"></div>
-          <div class="baseline-callout">
-            <strong>Coach's Assessment:</strong>
-            <p id="guide-baseline-text"></p>
-          </div>
-        </div>
-
-        <!-- Section 1: Your Weekly Structure -->
-        <div class="guide-card">
-          <h2 class="guide-title">1. Your Weekly Structure (3 Run • 2 Gym • 1 Flex • 1 Rest)</h2>
+          <h2 class="guide-title">1. Weekly Rhythm (3 Runs • 3 Gym • 1 Rest)</h2>
           <p class="guide-note" id="guide-why-structure"></p>
           <div class="guide-stack" id="guide-weekly-structure"></div>
         </div>
 
-        <!-- Section 2: Running Pace & Heart-Rate Zones -->
+        <!-- Section 2: Running Pace & Fuelling Guide -->
         <div class="guide-card">
-          <h2 class="guide-title">2. Running Pace &amp; Heart-Rate Zones</h2>
+          <h2 class="guide-title">2. Pace, Walk Breaks &amp; Fuelling Guide</h2>
           <div class="guide-stack" id="guide-pace-list"></div>
         </div>
 
-        <!-- Section 3: Coach's Race-Day Strategy & Fueling -->
+        <!-- Section 3: Adjustments & Safety Rules -->
         <div class="guide-card">
-          <h2 class="guide-title">3. Race-Day Strategy &amp; Cricket Load Rules</h2>
-          <div class="guide-stack" id="guide-race-strategy"></div>
+          <h2 class="guide-title">3. Adjustments &amp; Golden Rules</h2>
+          <div class="guide-stack" id="guide-adjustments-list"></div>
         </div>
 
-        <!-- Section 4: Detailed 2-Day Gym Plan -->
+        <!-- Section 4: Detailed Gym Sessions (A, B, C) -->
         <div class="guide-card">
-          <h2 class="guide-title">4. Detailed 2-Day Gym Plan</h2>
+          <h2 class="guide-title">4. Gym Sessions (Gym A, B &amp; C)</h2>
           <p class="guide-note" id="guide-strength-principle"></p>
           <div class="effort-callout" id="guide-strength-effort"></div>
           <div class="strength-sessions-stack" id="guide-strength-sessions"></div>
         </div>
 
-        <!-- Section 5: 8-Week Phase Periodization -->
+        <!-- Section 5: 7-Week Mileage Progression Table -->
         <div class="guide-card">
-          <h2 class="guide-title">5. 8-Week Volume &amp; Taper Phases</h2>
+          <h2 class="guide-title">5. 7-Week Run Mileage Table</h2>
+          <div class="mileage-table-wrap" id="guide-mileage-table"></div>
+        </div>
+
+        <!-- Section 6: Phase Periodization -->
+        <div class="guide-card">
+          <h2 class="guide-title">6. Training Phases &amp; Taper</h2>
           <div class="guide-stack" id="guide-phases-list"></div>
         </div>
 
@@ -222,7 +257,7 @@
         <div class="guide-card">
           <h2 class="guide-title">Backup &amp; Restore Progress</h2>
           <p class="guide-note">
-            Your progress automatically saves to both your browser and the server database. You can export or restore a JSON backup anytime.
+            Your progress automatically syncs to both your browser and the cloud database. Export or restore a JSON backup anytime.
           </p>
           <div class="backup-actions">
             <button type="button" id="btn-export-json" class="btn-secondary">Export Progress JSON</button>
@@ -236,15 +271,32 @@
     <!-- Bottom Mobile Navigation Bar -->
     <nav class="bottom-nav" aria-label="Main Navigation">
       <button type="button" class="nav-tab active" data-target="view-daily">
-        <span class="nav-icon" aria-hidden="true">✓</span>
+        <span class="nav-icon" aria-hidden="true">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M9 11l3 3L22 4"></path>
+            <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"></path>
+          </svg>
+        </span>
         <span class="nav-label">Daily Log</span>
       </button>
       <button type="button" class="nav-tab" data-target="view-calendar">
-        <span class="nav-icon" aria-hidden="true">▦</span>
-        <span class="nav-label">8-Wk Plan</span>
+        <span class="nav-icon" aria-hidden="true">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect>
+            <line x1="16" y1="2" x2="16" y2="6"></line>
+            <line x1="8" y1="2" x2="8" y2="6"></line>
+            <line x1="3" y1="10" x2="21" y2="10"></line>
+          </svg>
+        </span>
+        <span class="nav-label">7-Wk Plan</span>
       </button>
       <button type="button" class="nav-tab" data-target="view-guides">
-        <span class="nav-icon" aria-hidden="true">★</span>
+        <span class="nav-icon" aria-hidden="true">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"></path>
+            <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"></path>
+          </svg>
+        </span>
         <span class="nav-label">Coach Guide</span>
       </button>
     </nav>

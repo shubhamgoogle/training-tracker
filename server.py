@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Half Marathon 24Jan2027 Run — Training Tracker Backend Server.
+"""Target Half Marathon — 7-Week Training Tracker Backend Server.
 
 Provides a lightweight, zero-dependency HTTP server and SQLite persistence layer
 compatible with Google Cloud Run and mobile web browsers.
@@ -904,7 +904,7 @@ def run_server() -> None:
     host = os.environ.get("HOST", "127.0.0.1")
     port = int(os.environ.get("PORT", "8080"))
     server = ThreadingHTTPServer((host, port), TrackerRequestHandler)
-    logger.info("Half Marathon 24Jan2027 Run Tracker listening on http://%s:%d", host, port)
+    logger.info("Target Half Marathon Tracker listening on http://%s:%d", host, port)
     try:
         server.serve_forever()
     except KeyboardInterrupt:

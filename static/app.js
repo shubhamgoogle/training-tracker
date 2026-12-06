@@ -1,5 +1,5 @@
 /**
- * Half Marathon 24Jan2027 Run — Training Tracker Frontend Logic
+ * Target Half Marathon — 7-Week Training Tracker Frontend Logic
  * Strictly uses safe DOM creation APIs (createElement, textContent, replaceChildren)
  * and synchronizes state between the server SQLite database and browser localStorage.
  */
@@ -7,7 +7,8 @@
 (function () {
   "use strict";
 
-  const STORAGE_KEY = "half_marathon_24jan2027_progress_v1";
+  const STORAGE_KEY = "target_half_marathon_progress_v1";
+  const THEME_STORAGE_KEY = "target_half_marathon_theme";
   const DATA = window.PROGRAM_DATA;
 
   // In-memory state (CSRF token is held only in memory, never in localStorage)
@@ -19,6 +20,16 @@
   };
 
   const DEFAULT_DAY_ORDER = [1, 2, 3, 4, 5, 6, 7];
+
+  const CATEGORY_LABELS = {
+    "gym-a": { pill: "Gym A", short: "Gym A" },
+    "gym-b": { pill: "Gym B • Legs", short: "Gym B" },
+    "gym-c": { pill: "Gym C • Mobility", short: "Gym C" },
+    run: { pill: "Easy Run", short: "Run" },
+    long: { pill: "Long Run", short: "Long" },
+    rest: { pill: "Rest Day", short: "Rest" },
+    race: { pill: "Race Day • 21.1K", short: "RACE" }
+  };
 
   let activeWeekNum = 1;
   let activeDayIndex = 1; // 1 = Mon ... 7 = Sun
@@ -81,6 +92,7 @@
         duration: routineDay.duration,
         purpose: routineDay.purpose,
         category: routineDay.category,
+        quickFacts: routineDay.quickFacts || [],
         items: routineDay.items
       };
     });
@@ -120,9 +132,14 @@
 
   function setSyncIndicator(text, isWarning) {
     const el = document.getElementById("sync-status");
-    if (!el) return;
-    el.textContent = text;
-    el.style.color = isWarning ? "var(--accent-amber)" : "var(--accent-green-bright)";
+    const dot = document.getElementById("sync-dot");
+    if (el) {
+      el.textContent = text;
+      el.style.color = isWarning ? "var(--accent-amber)" : "var(--accent-green-bright)";
+    }
+    if (dot) {
+      dot.classList.toggle("warning", Boolean(isWarning));
+    }
   }
 
   function showToast(message) {
@@ -144,7 +161,7 @@
 
   /**
    * Compute completion metrics for a day object.
-   * Handles optional items and alternative groups (e.g., Sunday Long Run OR Cricket).
+   * Handles optional items and alternative groups (e.g., Week 7 Sat Rest OR 15-min walk).
    */
   function getDayProgress(day) {
     let requiredUnits = 0;
@@ -258,7 +275,7 @@
         credentials: "same-origin"
       });
       if (!getRes.ok) {
-        setSyncIndicator("Offline Cache", true);
+        setSyncIndicator("Offline", true);
         return;
       }
       const serverData = await getRes.json();
@@ -304,7 +321,6 @@
       saveLocalCache();
       renderAll();
 
-      // Push merged state back so ephemeral Cloud Run instances stay hydrated
       const hasData =
         Object.keys(state.logs).length > 0 ||
         Object.keys(state.notes).length > 0 ||
@@ -334,7 +350,7 @@
       }
       setSyncIndicator("Synced", false);
     } catch (_err) {
-      setSyncIndicator("Local Saved", true);
+      setSyncIndicator("Local", true);
     }
   }
 
@@ -345,7 +361,7 @@
         await syncWithServer();
       }
       if (!csrfToken) {
-        setSyncIndicator("Local Saved", true);
+        setSyncIndicator("Local", true);
         return false;
       }
       let res = await window.fetch(url, {
@@ -358,7 +374,6 @@
         body: JSON.stringify(payload)
       });
       if (res.status === 403) {
-        // Session or CSRF token rotated after a deployment/restart — refresh session & sync
         await syncWithServer();
         if (csrfToken) {
           res = await window.fetch(url, {
@@ -372,10 +387,10 @@
           });
         }
       }
-      setSyncIndicator(res.ok ? "Synced" : "Local Saved", !res.ok);
+      setSyncIndicator(res.ok ? "Synced" : "Local", !res.ok);
       return res.ok;
     } catch (_err) {
-      setSyncIndicator("Local Saved", true);
+      setSyncIndicator("Local", true);
       return false;
     }
   }
@@ -387,8 +402,6 @@
 
     const batchUpdates = [{ itemId: item.id, completed: nextDone, updatedAt: nowMs }];
 
-    // If this item is part of an exclusive alternative group (e.g. Sunday Long Run OR Cricket)
-    // and is being checked ON, uncheck the other option so mileage/choice stays accurate
     if (nextDone && item.altGroup) {
       day.items.forEach((other) => {
         if (other.id !== item.id && other.altGroup === item.altGroup && isItemCompleted(other.id)) {
@@ -462,7 +475,7 @@
     const nowMs = Date.now();
     state.notes[dayId] = { note: clean, updatedAt: nowMs };
     saveLocalCache();
-    showToast("Note saved");
+    showToast("Training note saved");
 
     await postWithAutoSync("/api/note", { dayId, note: clean, updatedAt: nowMs });
   }
@@ -509,28 +522,29 @@
     swapPanelOpen = false;
     saveLocalCache();
     renderAll();
-    showToast(`Week ${weekNum} routines restored to default schedule`);
+    showToast(`Week ${weekNum} restored to default schedule`);
     await persistWeekSwap(wId, order, nowMs);
   }
 
-  // Rendering Functions (Using strict createElement / textContent / replaceChildren)
+  // Rendering Functions (Strictly createElement / textContent / replaceChildren)
   function renderHeaderStats() {
     const stats = computeOverallStats();
     const daysEl = document.getElementById("stat-days-done");
     const itemsEl = document.getElementById("stat-items-done");
     const kmEl = document.getElementById("stat-km-done");
     const fillEl = document.getElementById("overall-progress-fill");
+    const pctEl = document.getElementById("overall-progress-pct");
+
+    const pct =
+      stats.totalRequiredUnits > 0
+        ? Math.min(100, Math.round((stats.doneRequiredUnits / stats.totalRequiredUnits) * 100))
+        : 0;
 
     if (daysEl) daysEl.textContent = `${stats.doneDays} / ${stats.totalDays}`;
     if (itemsEl) itemsEl.textContent = `${stats.doneRequiredUnits} / ${stats.totalRequiredUnits}`;
     if (kmEl) kmEl.textContent = `${stats.completedKm} / ${stats.totalPlannedKm} km`;
-    if (fillEl) {
-      const pct =
-        stats.totalRequiredUnits > 0
-          ? Math.min(100, Math.round((stats.doneRequiredUnits / stats.totalRequiredUnits) * 100))
-          : 0;
-      fillEl.style.width = `${pct}%`;
-    }
+    if (fillEl) fillEl.style.width = `${pct}%`;
+    if (pctEl) pctEl.textContent = `${pct}%`;
   }
 
   function renderWeekPills() {
@@ -545,16 +559,24 @@
       btn.className = "week-pill";
       if (w.week === activeWeekNum) btn.classList.add("active");
       if (doneCount === 7) btn.classList.add("completed");
+      if (w.week === 4) btn.classList.add("is-easier");
+      if (w.week === 6) btn.classList.add("is-peak");
+      if (w.week === 7) btn.classList.add("is-race");
 
       const titleSpan = document.createElement("span");
       titleSpan.className = "week-pill-title";
-      titleSpan.textContent = isWeekSwapped(w.week) ? `W${w.week} ⇄` : `W${w.week}`;
+      titleSpan.textContent = isWeekSwapped(w.week) ? `W${w.week}⇄` : `W${w.week}`;
+
+      const tagSpan = document.createElement("span");
+      tagSpan.className = "week-pill-tag";
+      tagSpan.textContent = w.badge;
 
       const subSpan = document.createElement("span");
       subSpan.className = "week-pill-sub";
       subSpan.textContent = doneCount === 7 ? "7/7 ✓" : `${doneCount}/7`;
 
       btn.appendChild(titleSpan);
+      btn.appendChild(tagSpan);
       btn.appendChild(subSpan);
 
       btn.addEventListener("click", () => {
@@ -581,6 +603,14 @@
       weekDatesEl.textContent = `Week ${weekObj.week} • ${weekObj.dates}`;
     }
 
+    const phaseBanner = document.getElementById("phase-banner");
+    if (phaseBanner) {
+      phaseBanner.className = "phase-banner";
+      if (weekObj.week === 4) phaseBanner.classList.add("phase-easier");
+      if (weekObj.week === 6) phaseBanner.classList.add("phase-peak");
+      if (weekObj.week === 7) phaseBanner.classList.add("phase-race");
+    }
+
     const periodTag = document.getElementById("phase-period-tag");
     const gymTag = document.getElementById("phase-gym-tag");
     const kmTag = document.getElementById("phase-km-tag");
@@ -588,7 +618,7 @@
 
     if (periodTag) periodTag.textContent = weekObj.phase.period;
     if (gymTag) gymTag.textContent = `Gym: ${weekObj.phase.gym}`;
-    if (kmTag) kmTag.textContent = `Target Run: ${weekObj.runKmDisplay}`;
+    if (kmTag) kmTag.textContent = `Runs: ${weekObj.runKmDisplay}`;
     if (goalText) goalText.textContent = weekObj.phase.goal;
 
     // 7-Day Tabs
@@ -597,9 +627,10 @@
       dayTabsContainer.replaceChildren();
       effectiveDays.forEach((d) => {
         const prog = getDayProgress(d);
+        const catInfo = CATEGORY_LABELS[d.category] || { short: "Plan" };
         const btn = document.createElement("button");
         btn.type = "button";
-        btn.className = `day-tab-btn status-${prog.status}`;
+        btn.className = `day-tab-btn status-${prog.status} cat-${d.category}`;
         if (d.dayIndex === activeDayIndex) {
           btn.classList.add("active");
         }
@@ -615,11 +646,16 @@
         numSpan.className = "day-tab-num";
         numSpan.textContent = d.displayDate.split(" ")[1];
 
+        const typeSpan = document.createElement("span");
+        typeSpan.className = "day-tab-type";
+        typeSpan.textContent = catInfo.short;
+
         const dotSpan = document.createElement("span");
         dotSpan.className = "day-status-dot";
 
         btn.appendChild(nameSpan);
         btn.appendChild(numSpan);
+        btn.appendChild(typeSpan);
         btn.appendChild(dotSpan);
 
         btn.addEventListener("click", () => {
@@ -634,12 +670,19 @@
       });
     }
 
-    // Active Day Header & Progress
+    // Active Day Card Accent & Header
+    const activeCard = document.getElementById("active-day-card");
+    if (activeCard) {
+      activeCard.className = `day-card cat-${dayObj.category}`;
+    }
+
     const dateBadge = document.getElementById("day-date-badge");
+    const catPill = document.getElementById("day-category-pill");
     const durationBadge = document.getElementById("day-duration-badge");
     const swappedBadge = document.getElementById("day-swapped-badge");
     const titleEl = document.getElementById("day-title");
     const purposeEl = document.getElementById("day-purpose");
+    const quickFactsEl = document.getElementById("day-quick-facts");
     const btnSwapRoutine = document.getElementById("btn-swap-routine");
     const btnCompleteDay = document.getElementById("btn-complete-day");
     const swapPanel = document.getElementById("swap-routine-panel");
@@ -650,11 +693,17 @@
     const dayFill = document.getElementById("day-progress-fill");
     const dayLabel = document.getElementById("day-progress-label");
 
+    const catInfo = CATEGORY_LABELS[dayObj.category] || { pill: "Session" };
+
     if (dateBadge) dateBadge.textContent = `${dayObj.dayName}, ${dayObj.displayDate}`;
+    if (catPill) {
+      catPill.textContent = catInfo.pill;
+      catPill.className = `day-category-pill cat-${dayObj.category}`;
+    }
     if (durationBadge) durationBadge.textContent = dayObj.duration;
     if (swappedBadge) {
       if (dayObj.isSwapped) {
-        swappedBadge.textContent = `⇄ Swapped from ${dayObj.originalShortDay}`;
+        swappedBadge.textContent = `⇄ From ${dayObj.originalShortDay}`;
         swappedBadge.classList.remove("hidden");
       } else {
         swappedBadge.textContent = "";
@@ -663,6 +712,27 @@
     }
     if (titleEl) titleEl.textContent = dayObj.title;
     if (purposeEl) purposeEl.textContent = dayObj.purpose;
+
+    // Render Quick-Facts Strip
+    if (quickFactsEl) {
+      quickFactsEl.replaceChildren();
+      dayObj.quickFacts.forEach((f) => {
+        const pill = document.createElement("div");
+        pill.className = "quick-fact-pill";
+
+        const lbl = document.createElement("span");
+        lbl.className = "quick-fact-label";
+        lbl.textContent = f.label;
+
+        const val = document.createElement("span");
+        val.className = "quick-fact-value";
+        val.textContent = f.value;
+
+        pill.appendChild(lbl);
+        pill.appendChild(val);
+        quickFactsEl.appendChild(pill);
+      });
+    }
 
     if (btnSwapRoutine) {
       btnSwapRoutine.setAttribute("aria-expanded", swapPanelOpen ? "true" : "false");
@@ -736,10 +806,10 @@
     const dayProg = getDayProgress(dayObj);
     if (btnCompleteDay) {
       if (dayProg.isComplete) {
-        btnCompleteDay.textContent = "✓ Day Complete (Reset)";
+        btnCompleteDay.textContent = "✓ Done (Reset)";
         btnCompleteDay.classList.add("all-done");
       } else {
-        btnCompleteDay.textContent = "Mark Day Complete";
+        btnCompleteDay.textContent = "Mark Day Done";
         btnCompleteDay.classList.remove("all-done");
       }
       btnCompleteDay.onclick = () => toggleEntireDay(dayObj);
@@ -822,6 +892,12 @@
       if (document.activeElement !== noteInput) {
         noteInput.value = savedNote;
       }
+      noteInput.onkeydown = (ev) => {
+        if (ev.key === "Enter") {
+          ev.preventDefault();
+          saveDayNote(dayObj.id, noteInput.value);
+        }
+      };
     }
     if (btnSaveNote && noteInput) {
       btnSaveNote.onclick = () => saveDayNote(dayObj.id, noteInput.value);
@@ -843,7 +919,7 @@
     } else if (diffDays === 0) {
       badge.textContent = "RACE DAY • 21.1 KM!";
     } else {
-      badge.textContent = "RACE COMPLETED";
+      badge.textContent = "HALF MARATHON DONE!";
     }
   }
 
@@ -858,9 +934,10 @@
       col.type = "button";
       col.className = "vol-bar-col";
       if (w.week === activeWeekNum) col.classList.add("is-active");
+      if (w.week === 4) col.classList.add("is-easier");
       if (w.week === 6) col.classList.add("is-peak");
       if (w.week === DATA.weeks.length) col.classList.add("is-race");
-      col.title = `Week ${w.week} (${w.dates}): ${w.runKm} km`;
+      col.title = `Week ${w.week} (${w.dates}): ${w.runKmDisplay}`;
 
       const kmLabel = document.createElement("span");
       kmLabel.className = "vol-bar-km";
@@ -871,7 +948,7 @@
 
       const barFill = document.createElement("div");
       barFill.className = "vol-bar-fill";
-      barFill.style.height = `${Math.max(16, Math.round((w.runKm / maxKm) * 100))}%`;
+      barFill.style.height = `${Math.max(18, Math.round((w.runKm / maxKm) * 100))}%`;
       barTrack.appendChild(barFill);
 
       const wkLabel = document.createElement("span");
@@ -904,13 +981,29 @@
       const effectiveDays = getEffectiveDaysForWeek(w);
       const card = document.createElement("div");
       card.className = "cal-week-card";
+      if (w.week === 7) card.classList.add("is-race-week");
 
       const header = document.createElement("div");
       header.className = "cal-week-header";
 
+      const titleWrap = document.createElement("div");
+      titleWrap.className = "cal-week-title-wrap";
+
       const title = document.createElement("h3");
       title.className = "cal-week-title";
       title.textContent = `Week ${w.week}: ${w.dates}`;
+      titleWrap.appendChild(title);
+
+      if (w.tag) {
+        const chip = document.createElement("span");
+        chip.className = "cal-phase-chip";
+        if (w.week === 4) chip.classList.add("chip-easier");
+        else if (w.week === 5) chip.classList.add("chip-fuel");
+        else if (w.week === 6) chip.classList.add("chip-peak");
+        else if (w.week === 7) chip.classList.add("chip-race");
+        chip.textContent = w.tag;
+        titleWrap.appendChild(chip);
+      }
 
       const badges = document.createElement("div");
       badges.className = "cal-week-badges";
@@ -933,7 +1026,7 @@
 
       badges.appendChild(kmBadge);
       badges.appendChild(doneBadge);
-      header.appendChild(title);
+      header.appendChild(titleWrap);
       header.appendChild(badges);
 
       const grid = document.createElement("div");
@@ -943,7 +1036,7 @@
         const prog = getDayProgress(d);
         const cell = document.createElement("button");
         cell.type = "button";
-        cell.className = `cal-day-cell ${prog.status}`;
+        cell.className = `cal-day-cell ${prog.status} cat-${d.category}`;
         if (d.isSwapped) {
           cell.classList.add("is-swapped");
         }
@@ -999,96 +1092,9 @@
       objEl.textContent = DATA.meta.objective;
     }
 
-    // Athlete Strava Baseline Stats & Best Efforts PRs
-    const statsGrid = document.getElementById("guide-athlete-stats");
-    if (statsGrid && statsGrid.childElementCount === 0 && DATA.athleteProfile) {
-      const renderStatGroup = (headingText, items) => {
-        const group = document.createElement("div");
-        group.className = "athlete-stat-group";
-        const h = document.createElement("div");
-        h.className = "athlete-stat-group-title";
-        h.textContent = headingText;
-        group.appendChild(h);
-
-        const row = document.createElement("div");
-        row.className = "athlete-stat-cards";
-        items.forEach((m) => {
-          const card = document.createElement("div");
-          card.className = "athlete-mini-card";
-          const val = document.createElement("span");
-          val.className = "athlete-mini-val";
-          val.textContent = m.value;
-          const lbl = document.createElement("span");
-          lbl.className = "athlete-mini-lbl";
-          lbl.textContent = m.label;
-          card.appendChild(val);
-          card.appendChild(lbl);
-          row.appendChild(card);
-        });
-        group.appendChild(row);
-        statsGrid.appendChild(group);
-      };
-      renderStatGroup("Last 4 Weeks", DATA.athleteProfile.recent4Weeks);
-      renderStatGroup("All-Time Totals", DATA.athleteProfile.allTime);
-    }
-
-    const prGrid = document.getElementById("guide-pr-chips");
-    if (prGrid && prGrid.childElementCount === 0 && DATA.athleteProfile && DATA.athleteProfile.prs) {
-      DATA.athleteProfile.prs.forEach((pr) => {
-        const link = document.createElement("a");
-        link.className = "pr-chip";
-        link.href = pr.url;
-        link.target = "_blank";
-        link.rel = "noopener noreferrer";
-
-        const dist = document.createElement("span");
-        dist.className = "pr-chip-dist";
-        dist.textContent = pr.dist;
-
-        const time = document.createElement("span");
-        time.className = "pr-chip-time";
-        time.textContent = pr.time;
-
-        link.appendChild(dist);
-        link.appendChild(time);
-        prGrid.appendChild(link);
-      });
-    }
-
-    // Coach's Race-Day Strategy
-    const strategyContainer = document.getElementById("guide-race-strategy");
-    if (strategyContainer && strategyContainer.childElementCount === 0 && DATA.raceStrategy) {
-      DATA.raceStrategy.forEach((s) => {
-        const item = document.createElement("div");
-        item.className = "guide-row-item";
-
-        const top = document.createElement("div");
-        top.className = "guide-row-top";
-
-        const title = document.createElement("span");
-        title.className = "guide-row-title";
-        title.textContent = s.phase;
-
-        const pill = document.createElement("span");
-        pill.className = "guide-row-pill";
-        pill.textContent = s.target;
-
-        top.appendChild(title);
-        top.appendChild(pill);
-
-        const sub = document.createElement("p");
-        sub.className = "guide-row-sub";
-        sub.textContent = s.tip;
-
-        item.appendChild(top);
-        item.appendChild(sub);
-        strategyContainer.appendChild(item);
-      });
-    }
-
     const whyEl = document.getElementById("guide-why-structure");
     if (whyEl && !whyEl.textContent) {
-      whyEl.textContent = `Why this structure? ${DATA.meta.whyStructure}`;
+      whyEl.textContent = DATA.meta.whyStructure;
     }
 
     // Section 1: Weekly Structure
@@ -1122,7 +1128,7 @@
       });
     }
 
-    // Section 3: Pace & HR Guide
+    // Section 2: Running Pace & Fuelling Guide
     const paceContainer = document.getElementById("guide-pace-list");
     if (paceContainer && paceContainer.childElementCount === 0) {
       DATA.paceGuide.forEach((p) => {
@@ -1138,7 +1144,7 @@
 
         const pill = document.createElement("span");
         pill.className = "guide-row-pill";
-        pill.textContent = p.hrRpe;
+        pill.textContent = p.tag;
 
         top.appendChild(title);
         top.appendChild(pill);
@@ -1153,19 +1159,45 @@
       });
     }
 
-    const baseEl = document.getElementById("guide-baseline-text");
-    if (baseEl && !baseEl.textContent) {
-      baseEl.textContent = DATA.meta.baseline;
+    // Section 3: Adjustments & Golden Rules
+    const adjContainer = document.getElementById("guide-adjustments-list");
+    if (adjContainer && adjContainer.childElementCount === 0 && DATA.adjustments) {
+      DATA.adjustments.forEach((adj) => {
+        const item = document.createElement("div");
+        item.className = `guide-row-item sev-${adj.severity || "info"}`;
+
+        const top = document.createElement("div");
+        top.className = "guide-row-top";
+
+        const title = document.createElement("span");
+        title.className = "guide-row-title";
+        title.textContent = adj.title;
+
+        const pill = document.createElement("span");
+        pill.className = "guide-row-pill";
+        pill.textContent = adj.tag;
+
+        top.appendChild(title);
+        top.appendChild(pill);
+
+        const sub = document.createElement("p");
+        sub.className = "guide-row-sub";
+        sub.textContent = adj.rule;
+
+        item.appendChild(top);
+        item.appendChild(sub);
+        adjContainer.appendChild(item);
+      });
     }
 
-    // Section 4: Strength Plan
+    // Section 4: Gym Sessions A, B, C
     const prinEl = document.getElementById("guide-strength-principle");
     if (prinEl && !prinEl.textContent) {
-      prinEl.textContent = `Principle: ${DATA.meta.strengthPrinciple}`;
+      prinEl.textContent = DATA.meta.strengthPrinciple;
     }
     const effEl = document.getElementById("guide-strength-effort");
     if (effEl && !effEl.textContent) {
-      effEl.textContent = `Effort Rule: ${DATA.meta.strengthEffort}`;
+      effEl.textContent = `Key Effort Rule: ${DATA.meta.strengthEffort}`;
     }
 
     const strengthContainer = document.getElementById("guide-strength-sessions");
@@ -1174,10 +1206,25 @@
         const box = document.createElement("div");
         box.className = "strength-template-box";
 
+        const hdr = document.createElement("div");
+        hdr.className = "strength-template-header";
+
         const h3 = document.createElement("h3");
         h3.className = "strength-template-title";
         h3.textContent = tpl.title;
-        box.appendChild(h3);
+
+        const durPill = document.createElement("span");
+        durPill.className = "guide-row-pill";
+        durPill.textContent = tpl.duration;
+
+        hdr.appendChild(h3);
+        hdr.appendChild(durPill);
+        box.appendChild(hdr);
+
+        const sub = document.createElement("p");
+        sub.className = "strength-template-sub";
+        sub.textContent = tpl.subtitle;
+        box.appendChild(sub);
 
         tpl.exercises.forEach((ex) => {
           const row = document.createElement("div");
@@ -1188,7 +1235,7 @@
 
           const setsSpan = document.createElement("span");
           setsSpan.className = "strength-ex-sets";
-          setsSpan.textContent = ex.setsReps;
+          setsSpan.textContent = ex.std;
 
           row.appendChild(nameSpan);
           row.appendChild(setsSpan);
@@ -1199,10 +1246,54 @@
       });
     }
 
-    // Section 5: Strength Volume by Phase
+    // Section 5: 7-Week Mileage Progression Table
+    const tableWrap = document.getElementById("guide-mileage-table");
+    if (tableWrap && tableWrap.childElementCount === 0) {
+      const table = document.createElement("table");
+      table.className = "mileage-table";
+
+      const thead = document.createElement("thead");
+      const hRow = document.createElement("tr");
+      ["Week", "Dates", "Tue Run", "Thu Run", "Sun Long Run", "Total"].forEach((colText) => {
+        const th = document.createElement("th");
+        th.textContent = colText;
+        hRow.appendChild(th);
+      });
+      thead.appendChild(hRow);
+      table.appendChild(thead);
+
+      const tbody = document.createElement("tbody");
+      DATA.weeks.forEach((w) => {
+        const tr = document.createElement("tr");
+        if (w.week === 4) tr.className = "row-easier";
+        if (w.week === 6) tr.className = "row-peak";
+        if (w.week === 7) tr.className = "row-race";
+
+        const weekText = w.tag ? `${w.week} (${w.tag.toLowerCase()})` : `${w.week}`;
+        const cells = [
+          weekText,
+          w.dates,
+          `${w.tueKm} km`,
+          w.thuLabel,
+          w.week === 7 ? "Race: 21.1 km" : `${w.sunKm} km`,
+          w.week === 7 ? "29.1 km" : `${w.runKm} km`
+        ];
+        cells.forEach((val, idx) => {
+          const td = document.createElement("td");
+          if (idx === cells.length - 1) td.className = "mileage-total-cell";
+          td.textContent = val;
+          tr.appendChild(td);
+        });
+        tbody.appendChild(tr);
+      });
+      table.appendChild(tbody);
+      tableWrap.appendChild(table);
+    }
+
+    // Section 6: Phase Periodization
     const phasesContainer = document.getElementById("guide-phases-list");
     if (phasesContainer && phasesContainer.childElementCount === 0) {
-      DATA.strengthPhases.forEach((ph) => {
+      DATA.phases.forEach((ph) => {
         const item = document.createElement("div");
         item.className = "guide-row-item";
 
@@ -1252,7 +1343,7 @@
         const url = URL.createObjectURL(blob);
         const a = document.createElement("a");
         a.href = url;
-        a.download = `half-marathon-24jan2027-backup-${new Date().toISOString().slice(0, 10)}.json`;
+        a.download = `target-half-marathon-backup-${new Date().toISOString().slice(0, 10)}.json`;
         document.body.appendChild(a);
         a.click();
         document.body.removeChild(a);
@@ -1293,14 +1384,12 @@
     }
   }
 
-  const THEME_STORAGE_KEY = "half_marathon_24jan2027_theme";
-
   function applyTheme(theme) {
     const normalized = theme === "light" ? "light" : "dark";
     document.documentElement.setAttribute("data-theme", normalized);
     const metaTheme = document.querySelector('meta[name="theme-color"]');
     if (metaTheme) {
-      metaTheme.setAttribute("content", normalized === "light" ? "#f3f7f5" : "#0b1310");
+      metaTheme.setAttribute("content", normalized === "light" ? "#f2f6f4" : "#070e0c");
     }
     const btnTheme = document.getElementById("btn-theme-toggle");
     if (btnTheme) {
@@ -1371,8 +1460,15 @@
         showToast(
           cur.isExactMatch
             ? "Jumped to Today's session"
-            : `Program starts Nov 30 — showing Week ${cur.week}, Day ${cur.dayIndex}`
+            : `Program starts Dec 7 — showing Week ${cur.week}, Day ${cur.dayIndex}`
         );
+      });
+    }
+
+    const btnPrint = document.getElementById("btn-print-calendar");
+    if (btnPrint) {
+      btnPrint.addEventListener("click", () => {
+        window.print();
       });
     }
 

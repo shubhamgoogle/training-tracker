@@ -1,24 +1,21 @@
-# Half Marathon 24Jan2027 Run — 8-Week Training Tracker
+# Target Half Marathon — 7-Week Training Tracker
 
-A mobile-first, coach-built web app tailored for your **first 21.1 km Half Marathon on Sunday, 24 January 2027**.
+A mobile-first training tracker built for your **21.1 km Half Marathon on Sunday, 24 January 2027** (`Dec 7, 2026 – Jan 24, 2027`).
 
-## Personalized Coaching Plan (Nov 30, 2026 – Jan 24, 2027)
-Calibrated to your Strava baseline (`7.9 km/week` recent average, `189 m` elevation/wk, `26:02` 5K PR, `1:23:14` 10K PR, `296.4 km` all-time):
-
+## 7-Week Training Plan Overview
 - **Weekly Structure**:
-  - **Monday**: Gym 1 — Lower Body & Core Strength
-  - **Tuesday**: Run 1 — Zone 2 Easy Run (`7:15–8:15/km`, HR `130–148 bpm`)
-  - **Wednesday**: Full Rest & Recovery
-  - **Thursday**: Run 2 — Tempo / Quality Run (`6:15–6:45/km` Tempo or HM Pace)
-  - **Friday**: Gym 2 — Upper Body & Runner Stability
-  - **Saturday**: Flex Day — Cricket Match **OR** Zone 2 Easy Run
-  - **Sunday**: Run 3 — Long Distance Run (`8 → 10 → 12 → 10 → 14 → 16.5 → 11 → 21.1 km`)
-- **Smart Interactive Features**:
-  - Live **Race Day Countdown** pill and 8-week **Mileage Ramp Bar Chart**.
-  - One-tap **Swap Day** within any week (great for swapping Saturday Cricket & Sunday Long Run).
-  - Smart **Cricket OR Zone 2 Run** choice handling (completing either marks Saturday 100% done).
-  - Full **Strava Baseline & PRs** card + **Race-Day Pacing & Fueling Guide**.
-  - Dark & Light theme toggle, instant `localStorage` + SQLite auto-sync, and JSON export/import.
+  - **Monday**: Gym A — Upper Body & Core (`3 × 8–12`, ~45 min, light on legs)
+  - **Tuesday**: Easy Run (`8:45–9:30/km`, conversational)
+  - **Wednesday**: Gym B — Legs (`3 × 8–10`, controlled, stopping 2 reps short of failure)
+  - **Thursday**: Easy Run (`8:45–9:30/km`; Week 7: `3 km + 4 strides`)
+  - **Friday**: Full Rest
+  - **Saturday**: Gym C — Light Full Body & Mobility (`30–40 min`, band/bodyweight, no heavy legs; Week 7: Rest or 15-min walk, skip Gym C)
+  - **Sunday**: Long Run (`8 → 10 → 12 → 10 → 14 → 16 → Race: 21.1 km`; 30–60s/km slower than easy; practise fuelling every 5 km from Week 5)
+- **Built-In Features**:
+  - Live **Race Day Countdown**, 7-week **Mileage Ramp Bar Chart**, and **Print Calendar** layout.
+  - One-tap **Swap Day** within any week.
+  - Automatic Week 4 recovery scaling (`2 sets`) and Week 7 taper scaling (`½ volume` on Gym A/B, skip Gym C).
+  - Dark & Light theme toggle, instant `localStorage` + SQLite + Cloud Storage snapshot auto-sync, and JSON export/import.
 
 ## Run Locally
 ```bash

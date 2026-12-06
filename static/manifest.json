@@ -1,9 +1,9 @@
 {
-  "name": "Half Marathon 24Jan2027 Run",
-  "short_name": "HM 24Jan2027",
-  "description": "8-Week First Half Marathon (21.1 km) & Strength Training Tracker — Race Day: Sunday, 24 Jan 2027",
+  "name": "Target Half Marathon",
+  "short_name": "Target HM",
+  "description": "7-Week Half Marathon (21.1 km) & Strength Training Tracker — Dec 7 to Jan 24",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#0b1310",
+  "background_color": "#070e0c",
   "theme_color": "#10b981"
 }
