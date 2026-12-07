@@ -1913,10 +1913,17 @@ body.drawer-open {
 @media (max-width: 899px) {
   .sidebar {
     transform: translateX(-100%);
-    box-shadow: 20px 0 48px rgba(0, 0, 0, 0.55);
+    box-shadow: none;
+    visibility: hidden;
+    pointer-events: none;
+    transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1), visibility 0s linear 0.25s, box-shadow 0.2s ease;
   }
   .sidebar.is-open {
     transform: translateX(0);
+    box-shadow: 20px 0 48px rgba(0, 0, 0, 0.55);
+    visibility: visible;
+    pointer-events: auto;
+    transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1), visibility 0s linear 0s, box-shadow 0.2s ease;
   }
   .sidebar-close-btn {
     display: inline-flex;
