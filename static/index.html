@@ -8,7 +8,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <title>Target Half Marathon — 7-Week Training Studio</title>
   <link rel="manifest" href="/static/manifest.json">
-  <link rel="stylesheet" href="/static/styles.css">
+  <link rel="stylesheet" href="/static/styles.css?v=20261210c">
 </head>
 <body>
   <div class="track-atmosphere" aria-hidden="true"></div>
@@ -89,6 +89,14 @@
           </svg>
           <span>Strava Sync</span>
           <span class="side-badge hidden" id="sidebar-strava-badge">LIVE</span>
+        </button>
+
+        <button type="button" class="side-link" data-target="view-health">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"></path>
+          </svg>
+          <span>Fitbit / Health</span>
+          <span class="side-badge side-badge-health hidden" id="sidebar-health-badge">LIVE</span>
         </button>
 
         <span class="nav-section-label">PLAYBOOK</span>
@@ -232,6 +240,9 @@
 
             <!-- Matched Strava Run Strip (shown automatically when a Strava run matches this date) -->
             <div class="strava-day-strip hidden" id="strava-day-strip"></div>
+
+            <!-- Matched Fitbit / Google Health Recovery Strip -->
+            <div class="health-day-strip hidden" id="health-day-strip"></div>
 
             <!-- Completion Celebration Banner -->
             <div class="day-complete-banner hidden" id="day-complete-banner" role="status">
@@ -492,6 +503,248 @@
         </section>
 
         <!-- ==========================================================
+             VIEW 3C: FITBIT / GOOGLE HEALTH SYNC (All Fitbit Telemetry)
+             ========================================================== -->
+        <section id="view-health" class="page-view" aria-label="Fitbit and Google Health Sync">
+          <div class="page-header-row">
+            <div>
+              <span class="micro-label micro-label-health">RECOVERY, NUTRITION &amp; ACTIVITIES • GOOGLE HEALTH API</span>
+              <h2 class="page-title">Fitbit / Google Health</h2>
+            </div>
+          </div>
+
+          <!-- OAuth Connection Card -->
+          <div class="editorial-card health-card">
+            <div class="editorial-card-head">
+              <div>
+                <span class="micro-label">GOOGLE HEALTH API (OAUTH 2.0)</span>
+                <h3 class="section-heading" id="ghealth-status-heading">Checking connection...</h3>
+              </div>
+              <span class="strava-pill" id="ghealth-status-pill">Not Connected</span>
+            </div>
+            <p class="section-subtext" id="ghealth-status-copy">
+              Connect your personal Fitbit / Google Health account to sync Sleep stages, Resting HR, HRV, SpO2, VO2 Max, Weight, Body Fat, Steps, Calories Burned, Active Zone Minutes, Workouts, Food Macros &amp; Hydration.
+            </p>
+            <div class="strava-actions-row" id="ghealth-oauth-actions"></div>
+
+            <!-- Banner shown when connected without Nutrition scope -->
+            <div class="health-scope-banner hidden" id="ghealth-nutrition-banner">
+              <div class="health-scope-banner-body">
+                <strong class="health-scope-banner-title">Unlock Food, Protein, Carbs, Fat &amp; Water Sync</strong>
+                <p class="health-scope-banner-copy">
+                  Add scope <code>https://www.googleapis.com/auth/googlehealth.nutrition.readonly</code> in Google Cloud Console (Google Auth Platform → Data Access), then click Reconnect.
+                </p>
+              </div>
+              <a href="/api/google-health/connect" class="pill-btn pill-btn-health">Reconnect &amp; Unlock ↗</a>
+            </div>
+
+            <div class="strava-setup-box hidden" id="ghealth-setup-box">
+              <div class="setup-title">Google Health API Setup Checklist</div>
+              <ol class="setup-steps">
+                <li>Enable <strong>Google Health API</strong> (<code>health.googleapis.com</code>) and add your personal Gmail as a Test User.</li>
+                <li>Add redirect URI: <code id="ghealth-redirect-uri">http://127.0.0.1:8080/api/google-health/callback</code></li>
+                <li>Set <code>GOOGLE_HEALTH_CLIENT_ID</code> and <code>GOOGLE_HEALTH_CLIENT_SECRET</code> in Secret Manager (or local <code>env.py</code>).</li>
+              </ol>
+            </div>
+          </div>
+
+          <!-- Interactive Date & Date-Range Filter Bar -->
+          <div class="health-filter-bar" id="ghealth-filter-bar" role="region" aria-label="Filter Fitbit metrics by date or date range">
+            <div class="health-filter-top">
+              <div class="health-preset-pills" id="ghealth-preset-pills" role="tablist" aria-label="Time window presets">
+                <button type="button" class="health-preset-btn active" data-preset="day">Day</button>
+                <button type="button" class="health-preset-btn" data-preset="7d">7D Rollup</button>
+                <button type="button" class="health-preset-btn" data-preset="14d">14D</button>
+                <button type="button" class="health-preset-btn" data-preset="30d">30D</button>
+                <button type="button" class="health-preset-btn" data-preset="block">7-Wk Block</button>
+                <button type="button" class="health-preset-btn" data-preset="custom">Custom</button>
+              </div>
+              <span class="health-filter-badge" id="ghealth-filter-summary">Single Day</span>
+            </div>
+
+            <!-- Single-Day Stepper Controls -->
+            <div class="health-filter-controls" id="ghealth-day-controls">
+              <button type="button" id="btn-ghealth-prev-day" class="health-step-btn" aria-label="Previous day">← Prev</button>
+              <input type="date" id="ghealth-day-picker" class="health-date-input" aria-label="Select date">
+              <button type="button" id="btn-ghealth-next-day" class="health-step-btn" aria-label="Next day">Next →</button>
+              <button type="button" id="btn-ghealth-latest-day" class="health-step-btn health-step-accent">Latest</button>
+            </div>
+
+            <!-- Date-Range Picker Controls -->
+            <div class="health-filter-controls hidden" id="ghealth-range-controls">
+              <label class="health-date-field">
+                <span class="micro-label">FROM</span>
+                <input type="date" id="ghealth-range-start" class="health-date-input" aria-label="Start date">
+              </label>
+              <span class="health-range-arrow" aria-hidden="true">→</span>
+              <label class="health-date-field">
+                <span class="micro-label">TO</span>
+                <input type="date" id="ghealth-range-end" class="health-date-input" aria-label="End date">
+              </label>
+              <button type="button" id="btn-ghealth-sync-range" class="health-step-btn health-step-accent hidden" title="Fetch Fitbit data for this date range">↻ Fetch Range</button>
+            </div>
+          </div>
+
+          <!-- Interactive Metric Trend Chart Panel (Click any metric card to visualize) -->
+          <div class="editorial-card health-chart-card hidden" id="ghealth-chart-card" role="region" aria-label="Selected metric chart">
+            <div class="health-chart-head">
+              <div class="health-chart-title-block">
+                <span class="micro-label micro-label-health" id="ghealth-chart-kicker">METRIC TREND</span>
+                <h3 class="section-heading" id="ghealth-chart-title">Steps</h3>
+              </div>
+              <div class="health-chart-controls">
+                <div class="health-chart-mode-toggle" role="tablist" aria-label="Chart type">
+                  <button type="button" class="health-chart-type-btn active" data-chart-type="bar">Bars</button>
+                  <button type="button" class="health-chart-type-btn" data-chart-type="line">Line</button>
+                </div>
+                <button type="button" id="btn-close-health-chart" class="btn-close-swap" aria-label="Close chart">✕</button>
+              </div>
+            </div>
+            <div class="health-chart-meta-row">
+              <div class="health-chart-stats" id="ghealth-chart-stats"></div>
+              <span class="health-chart-hover-pill" id="ghealth-chart-hover">Tap or hover a point to inspect</span>
+            </div>
+            <div class="health-chart-canvas" id="ghealth-chart-canvas"></div>
+          </div>
+
+          <!-- Recovery & Vitals Bento -->
+          <div class="health-summary-grid">
+            <div class="telemetry-tile health-metric-clickable" data-metric="sleep" role="button" tabindex="0" title="Click to view Sleep chart">
+              <span class="telemetry-label" id="ghealth-lbl-sleep">SLEEP</span>
+              <span class="telemetry-value health-val" id="ghealth-last-sleep">--</span>
+              <span class="telemetry-sub" id="ghealth-sleep-sub">Target: 7.5+ hrs</span>
+            </div>
+            <div class="telemetry-tile health-metric-clickable" data-metric="rhr" role="button" tabindex="0" title="Click to view Resting HR chart">
+              <span class="telemetry-label" id="ghealth-lbl-rhr">RESTING HR</span>
+              <span class="telemetry-value" id="ghealth-last-rhr">--</span>
+              <span class="telemetry-sub" id="ghealth-rhr-sub">7-day baseline</span>
+            </div>
+            <div class="telemetry-tile health-metric-clickable" data-metric="hrv" role="button" tabindex="0" title="Click to view HRV chart">
+              <span class="telemetry-label" id="ghealth-lbl-hrv">HRV (RMSSD)</span>
+              <span class="telemetry-value" id="ghealth-last-hrv">--</span>
+              <span class="telemetry-sub" id="ghealth-hrv-sub">7-day avg</span>
+            </div>
+            <div class="telemetry-tile health-metric-clickable" data-metric="spo2" role="button" tabindex="0" title="Click to view SpO2 chart">
+              <span class="telemetry-label" id="ghealth-lbl-vitals">SPO2 • VO2 MAX</span>
+              <span class="telemetry-value" id="ghealth-last-vitals">--</span>
+              <span class="telemetry-sub" id="ghealth-vitals-sub">Resp rate &amp; cardio</span>
+            </div>
+          </div>
+
+          <!-- Sleep Stages Breakdown Strip -->
+          <div class="editorial-card hidden" id="ghealth-sleep-card">
+            <div class="editorial-card-head">
+              <div>
+                <span class="micro-label">SLEEP ARCHITECTURE</span>
+                <h3 class="section-heading" id="ghealth-sleep-stage-title">Sleep Stages</h3>
+              </div>
+              <span class="micro-label" id="ghealth-sleep-stage-date"></span>
+            </div>
+            <div class="sleep-stages-bar" id="ghealth-sleep-stages-bar" role="img" aria-label="Sleep stages breakdown"></div>
+            <div class="sleep-stages-legend" id="ghealth-sleep-stages-legend"></div>
+          </div>
+
+          <!-- Body Composition & Daily Energy Bento -->
+          <div class="health-summary-grid">
+            <div class="telemetry-tile health-metric-clickable" data-metric="weight" role="button" tabindex="0" title="Click to view Weight chart">
+              <span class="telemetry-label" id="ghealth-lbl-weight">WEIGHT • BODY FAT</span>
+              <span class="telemetry-value" id="ghealth-last-weight">--</span>
+              <span class="telemetry-sub" id="ghealth-weight-sub">Start: 90.0 kg</span>
+            </div>
+            <div class="telemetry-tile health-metric-clickable" data-metric="steps" role="button" tabindex="0" title="Click to view Steps chart">
+              <span class="telemetry-label" id="ghealth-lbl-steps">STEPS</span>
+              <span class="telemetry-value" id="ghealth-last-steps">--</span>
+              <span class="telemetry-sub" id="ghealth-steps-sub">7-day avg</span>
+            </div>
+            <div class="telemetry-tile health-metric-clickable" data-metric="cals" role="button" tabindex="0" title="Click to view Calories Burned chart">
+              <span class="telemetry-label" id="ghealth-lbl-cals">CALORIES BURNED</span>
+              <span class="telemetry-value" id="ghealth-last-cals">--</span>
+              <span class="telemetry-sub" id="ghealth-cals-sub">Total daily burn</span>
+            </div>
+            <div class="telemetry-tile health-metric-clickable" data-metric="azm" role="button" tabindex="0" title="Click to view Active Zone Minutes chart">
+              <span class="telemetry-label" id="ghealth-lbl-azm">ACTIVE ZONE MIN</span>
+              <span class="telemetry-value" id="ghealth-last-azm">--</span>
+              <span class="telemetry-sub" id="ghealth-azm-sub">Distance &amp; zones</span>
+            </div>
+          </div>
+
+          <!-- Food, Nutrition & Hydration Card -->
+          <div class="editorial-card">
+            <div class="editorial-card-head">
+              <div>
+                <span class="micro-label">FOOD, MACROS &amp; HYDRATION • GOAL: 160–180g PROTEIN</span>
+                <h3 class="section-heading">Nutrition &amp; Energy Balance</h3>
+              </div>
+              <span class="micro-label" id="ghealth-nutr-date">No food logs yet</span>
+            </div>
+            <div class="health-macro-grid">
+              <div class="macro-tile health-metric-clickable" data-metric="foodKcal" role="button" tabindex="0" title="Click to view Food Calories chart">
+                <span class="telemetry-label" id="ghealth-lbl-kcal">FOOD CALORIES</span>
+                <span class="macro-val" id="ghealth-nutr-kcal">--</span>
+                <span class="telemetry-sub" id="ghealth-nutr-balance">Net vs burn</span>
+              </div>
+              <div class="macro-tile macro-tile-protein health-metric-clickable" data-metric="protein" role="button" tabindex="0" title="Click to view Protein chart">
+                <span class="telemetry-label" id="ghealth-lbl-prot">PROTEIN</span>
+                <span class="macro-val" id="ghealth-nutr-protein">--</span>
+                <span class="telemetry-sub" id="ghealth-nutr-protein-sub">Target: 160–180g</span>
+              </div>
+              <div class="macro-tile health-metric-clickable" data-metric="carbs" role="button" tabindex="0" title="Click to view Carbs chart">
+                <span class="telemetry-label" id="ghealth-lbl-carbs">CARBS</span>
+                <span class="macro-val" id="ghealth-nutr-carbs">--</span>
+                <span class="telemetry-sub" id="ghealth-nutr-fiber-sub">Fiber &amp; fuel</span>
+              </div>
+              <div class="macro-tile health-metric-clickable" data-metric="fat" role="button" tabindex="0" title="Click to view Fat chart">
+                <span class="telemetry-label" id="ghealth-lbl-fat">FAT</span>
+                <span class="macro-val" id="ghealth-nutr-fat">--</span>
+                <span class="telemetry-sub" id="ghealth-nutr-fat-sub">Healthy fats</span>
+              </div>
+              <div class="macro-tile health-metric-clickable" data-metric="water" role="button" tabindex="0" title="Click to view Hydration chart">
+                <span class="telemetry-label" id="ghealth-lbl-water">HYDRATION</span>
+                <span class="macro-val" id="ghealth-nutr-water">--</span>
+                <span class="telemetry-sub" id="ghealth-nutr-water-sub">Water logged</span>
+              </div>
+            </div>
+            <div class="protein-meter-wrap hidden" id="ghealth-protein-meter">
+              <div class="protein-meter-head">
+                <span class="micro-label">DAILY PROTEIN TARGET (170g)</span>
+                <span class="micro-label" id="ghealth-protein-pct">0%</span>
+              </div>
+              <div class="protein-meter-track">
+                <div class="protein-meter-fill" id="ghealth-protein-fill"></div>
+              </div>
+            </div>
+            <div class="strava-runs-list" id="ghealth-nutrition-list"></div>
+          </div>
+
+          <!-- Fitbit Workouts / Exercises Feed -->
+          <div class="editorial-card">
+            <div class="editorial-card-head">
+              <div>
+                <span class="micro-label">FITBIT ACTIVITIES • GYM, RUNS &amp; WALKS</span>
+                <h3 class="section-heading">Synced Fitbit Workouts</h3>
+              </div>
+              <span class="micro-label" id="ghealth-exercises-count">0 workouts</span>
+            </div>
+            <div class="strava-runs-list" id="ghealth-exercises-list"></div>
+          </div>
+
+          <!-- Daily Telemetry Table -->
+          <div class="editorial-card">
+            <div class="editorial-card-head">
+              <div>
+                <span class="micro-label">DAILY TELEMETRY LOG</span>
+                <h3 class="section-heading">Recovery, Activity &amp; Macros by Day</h3>
+              </div>
+              <div class="strava-actions-row">
+                <span class="micro-label" id="ghealth-feed-count">0 days</span>
+                <button type="button" id="btn-clear-ghealth" class="pill-btn hidden">Clear Data</button>
+              </div>
+            </div>
+            <div class="mileage-table-wrap" id="ghealth-table-wrap"></div>
+          </div>
+        </section>
+
+        <!-- ==========================================================
              VIEW 4: GYM A / B / C (Dedicated Strength Reference)
              ========================================================== -->
         <section id="view-gym" class="page-view" aria-label="Gym Workouts A, B, and C">
@@ -639,7 +892,7 @@
   <!-- Non-blocking Toast -->
   <div id="toast-banner" class="toast-banner" role="status" aria-live="polite"></div>
 
-  <script src="/static/program_data.js"></script>
-  <script src="/static/app.js"></script>
+  <script src="/static/program_data.js?v=20261210c"></script>
+  <script src="/static/app.js?v=20261210c"></script>
 </body>
 </html>

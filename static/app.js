@@ -27,6 +27,30 @@
     activities: []
   };
 
+  let healthState = {
+    configured: false,
+    connected: false,
+    lastSyncedAt: 0,
+    hasNutritionScope: false,
+    redirectUri: "",
+    metrics: [],
+    exercises: [],
+    nutritionLogs: []
+  };
+
+  let healthFilter = {
+    preset: "day", // "day" | "7d" | "14d" | "30d" | "block" | "custom"
+    selectedDate: "",
+    startDate: "",
+    endDate: "",
+    initialized: false
+  };
+
+  let healthChartState = {
+    activeMetric: null, // null or key in HEALTH_METRIC_CHARTS
+    chartType: "bar" // "bar" | "line"
+  };
+
   const DEFAULT_DAY_ORDER = [1, 2, 3, 4, 5, 6, 7];
 
   const CATEGORY_META = {
@@ -44,6 +68,7 @@
     "view-progress": "Progress & Stats",
     "view-schedule": "7-Week Schedule",
     "view-strava": "Strava Sync",
+    "view-health": "Fitbit / Health",
     "view-gym": "Gym A / B / C",
     "view-pace": "Pace Lab & Fuel",
     "view-rules": "Rules & Taper",
@@ -368,6 +393,15 @@
       state.swaps = mergedSwaps;
       if (Array.isArray(serverData.stravaActivities)) {
         stravaState.activities = serverData.stravaActivities;
+      }
+      if (Array.isArray(serverData.healthMetrics)) {
+        healthState.metrics = serverData.healthMetrics;
+      }
+      if (Array.isArray(serverData.healthExercises)) {
+        healthState.exercises = serverData.healthExercises;
+      }
+      if (Array.isArray(serverData.healthNutritionLogs)) {
+        healthState.nutritionLogs = serverData.healthNutritionLogs;
       }
       saveLocalCache();
       renderAll();
@@ -979,14 +1013,14 @@
     if (whisper) {
       whisper.className = "context-whisper hidden";
       if (weekObj.week === 4) {
-        whisper.textContent = "Week 4 (Easier): Volume drops on purpose to recover — keep all gym sessions to 2 sets.";
+        whisper.textContent = `${weekObj.phase.period}: ${weekObj.phase.goal}`;
         whisper.classList.remove("hidden");
         whisper.classList.add("is-easier");
       } else if (weekObj.week === 7) {
-        whisper.textContent = "Week 7 (Taper): Gym A & B stay light at ½ volume (no new exercises). Skip Gym C Saturday so legs are fresh for 21.1 km!";
+        whisper.textContent = `${weekObj.phase.period}: ${weekObj.phase.goal}`;
         whisper.classList.remove("hidden");
       } else if ((weekObj.week === 5 || weekObj.week === 6) && dayObj.category === "long") {
-        whisper.textContent = "Fuelling Practice: Take a gel or banana every 5 km on today's long run + 1-min walk breaks every 2–3 km if needed.";
+        whisper.textContent = "Fuelling Practice: Take a gel or banana + water/electrolytes every 5 km on today's long run.";
         whisper.classList.remove("hidden");
       }
     }
@@ -1030,6 +1064,50 @@
         }
       } else {
         stravaStrip.classList.add("hidden");
+      }
+    }
+
+    // Matched Fitbit / Google Health Recovery Strip on Today's Workout
+    const healthStrip = document.getElementById("health-day-strip");
+    if (healthStrip) {
+      healthStrip.replaceChildren();
+      const dayMetric = getHealthMetricForDate(dayObj.isoDate);
+      if (dayMetric) {
+        const baselineRhr = getAverageRhrBaseline();
+        const readiness = evaluateReadiness(dayMetric, baselineRhr);
+        healthStrip.className = "health-day-strip";
+        if (readiness.level === "caution") healthStrip.classList.add("is-caution");
+
+        const mainDiv = document.createElement("div");
+        mainDiv.className = "strava-day-strip-main";
+
+        const badge = document.createElement("span");
+        badge.className = "health-day-tag";
+        badge.textContent = "FITBIT";
+
+        const parts = [];
+        if (dayMetric.sleepMin != null) parts.push(`Sleep ${formatSleepMin(dayMetric.sleepMin)}`);
+        if (dayMetric.rhrBpm != null) parts.push(`RHR ${Math.round(dayMetric.rhrBpm)} bpm`);
+        if (dayMetric.hrvMs != null) parts.push(`HRV ${Math.round(dayMetric.hrvMs)} ms`);
+        if (dayMetric.steps != null) parts.push(`${dayMetric.steps.toLocaleString()} steps`);
+        if (dayMetric.caloriesBurned != null) parts.push(`${dayMetric.caloriesBurned.toLocaleString()} kcal`);
+        if (dayMetric.proteinG != null) parts.push(`Protein ${Math.round(dayMetric.proteinG)}g`);
+        if (dayMetric.weightKg != null) parts.push(`${dayMetric.weightKg} kg`);
+
+        const textSpan = document.createElement("span");
+        textSpan.textContent = parts.join(" • ");
+
+        mainDiv.appendChild(badge);
+        mainDiv.appendChild(textSpan);
+
+        const rChip = document.createElement("span");
+        rChip.className = `readiness-chip readiness-${readiness.level}`;
+        rChip.textContent = readiness.note;
+
+        healthStrip.appendChild(mainDiv);
+        healthStrip.appendChild(rChip);
+      } else {
+        healthStrip.className = "health-day-strip hidden";
       }
     }
 
@@ -1421,9 +1499,9 @@
       durPill.textContent = isSkippedTaper
         ? "SKIPPED IN WK 7"
         : activeGymPreviewMode === "cut"
-        ? "2 Sets • Recovery"
+        ? tpl.volumeCutback || "2 Sets • Deload"
         : activeGymPreviewMode === "taper"
-        ? "½ Volume • Light"
+        ? tpl.volumeTaper || "Light Taper"
         : tpl.duration;
 
       hdr.appendChild(h3);
@@ -2132,6 +2210,1596 @@
     }
   }
 
+  // =========================================================================
+  // Google Health API (Fitbit / Pixel Watch) Status, Sync & Readiness
+  // =========================================================================
+  function getHealthMetricForDate(isoDate) {
+    return (healthState.metrics || []).find((m) => m.date === isoDate) || null;
+  }
+
+  function formatSleepMin(mins) {
+    if (mins == null || mins <= 0) return "--";
+    const h = Math.floor(mins / 60);
+    const m = mins % 60;
+    return `${h}h ${String(m).padStart(2, "0")}m`;
+  }
+
+  function getAverageRhrBaseline() {
+    const rhrs = (healthState.metrics || [])
+      .filter((m) => typeof m.rhrBpm === "number")
+      .slice(0, 7)
+      .map((m) => m.rhrBpm);
+    if (rhrs.length === 0) return null;
+    const avg = rhrs.reduce((a, b) => a + b, 0) / rhrs.length;
+    return Math.round(avg * 10) / 10;
+  }
+
+  function evaluateReadiness(metric, baselineRhr) {
+    if (!metric) return { level: "neutral", label: "—", note: "" };
+    const lowSleep = metric.sleepMin != null && metric.sleepMin < 390; // < 6h30m
+    const highRhr =
+      metric.rhrBpm != null && baselineRhr != null && metric.rhrBpm >= baselineRhr + 5;
+    if (lowSleep || highRhr) {
+      return {
+        level: "caution",
+        label: "Caution",
+        note: lowSleep
+          ? "Low sleep (<6.5h) — take extra walk breaks / cap Gym B at 2 sets"
+          : "Elevated RHR (+5 bpm) — listen to your body & keep effort easy"
+      };
+    }
+    if (metric.sleepMin != null && metric.sleepMin >= 450) {
+      return {
+        level: "good",
+        label: "Ready",
+        note: "Great recovery (7.5h+ sleep)"
+      };
+    }
+    return { level: "neutral", label: "Steady", note: "Steady recovery" };
+  }
+
+  function formatDurationMin(sec) {
+    if (!sec || sec <= 0) return "--";
+    const totalMin = Math.round(sec / 60);
+    if (totalMin < 60) return `${totalMin}m`;
+    const h = Math.floor(totalMin / 60);
+    const m = totalMin % 60;
+    return m > 0 ? `${h}h ${m}m` : `${h}h`;
+  }
+
+  function formatWaterMl(ml) {
+    if (ml == null || ml <= 0) return "--";
+    return ml >= 1000 ? `${(ml / 1000).toFixed(2)} L` : `${Math.round(ml)} ml`;
+  }
+
+  async function fetchGoogleHealthStatus() {
+    try {
+      const res = await window.fetch("/api/google-health/status", {
+        method: "GET",
+        credentials: "same-origin"
+      });
+      if (!res.ok) return;
+      const payload = await res.json();
+      if (payload.csrfToken) csrfToken = payload.csrfToken;
+      healthState.configured = Boolean(payload.configured);
+      healthState.connected = Boolean(payload.connected);
+      healthState.lastSyncedAt = Number(payload.lastSyncedAt) || 0;
+      healthState.hasNutritionScope = Boolean(payload.hasNutritionScope);
+      healthState.redirectUri = payload.redirectUri || "";
+      if (Array.isArray(payload.metrics)) healthState.metrics = payload.metrics;
+      if (Array.isArray(payload.exercises)) healthState.exercises = payload.exercises;
+      if (Array.isArray(payload.nutritionLogs)) healthState.nutritionLogs = payload.nutritionLogs;
+      renderAll();
+    } catch (_err) {
+      // Ignore offline errors
+    }
+  }
+
+  function getLocalTodayIso() {
+    const now = new Date();
+    const y = now.getFullYear();
+    const m = String(now.getMonth() + 1).padStart(2, "0");
+    const d = String(now.getDate()).padStart(2, "0");
+    return `${y}-${m}-${d}`;
+  }
+
+  function shiftIsoDate(isoStr, deltaDays) {
+    const parts = (isoStr || getLocalTodayIso()).split("-").map(Number);
+    const dt = new Date(Date.UTC(parts[0], (parts[1] || 1) - 1, (parts[2] || 1) + deltaDays));
+    const y = dt.getUTCFullYear();
+    const m = String(dt.getUTCMonth() + 1).padStart(2, "0");
+    const d = String(dt.getUTCDate()).padStart(2, "0");
+    return `${y}-${m}-${d}`;
+  }
+
+  function formatReadableDate(isoStr) {
+    if (!isoStr || isoStr.length !== 10) return isoStr || "";
+    const parts = isoStr.split("-").map(Number);
+    const dt = new Date(Date.UTC(parts[0], parts[1] - 1, parts[2]));
+    const days = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+    const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    return `${days[dt.getUTCDay()]}, ${months[dt.getUTCMonth()]} ${dt.getUTCDate()}`;
+  }
+
+  function getLatestSyncedHealthDate() {
+    const metrics = healthState.metrics || [];
+    const active = metrics.find(
+      (m) =>
+        m.sleepMin != null ||
+        m.steps != null ||
+        m.rhrBpm != null ||
+        m.caloriesBurned != null ||
+        m.foodKcal != null
+    );
+    return (active && active.date) || (metrics[0] && metrics[0].date) || getLocalTodayIso();
+  }
+
+  function ensureHealthFilterInitialized() {
+    const anchor = getLatestSyncedHealthDate();
+    if (!healthFilter.initialized) {
+      healthFilter.selectedDate = anchor;
+      healthFilter.endDate = anchor;
+      healthFilter.startDate = shiftIsoDate(anchor, -6);
+      if ((healthState.metrics || []).length > 0) {
+        healthFilter.initialized = true;
+      }
+    }
+    if (!healthFilter.selectedDate) healthFilter.selectedDate = anchor;
+    if (!healthFilter.endDate) healthFilter.endDate = anchor;
+    if (!healthFilter.startDate) healthFilter.startDate = shiftIsoDate(healthFilter.endDate, -6);
+  }
+
+  function applyHealthPreset(preset) {
+    const anchor = getLatestSyncedHealthDate();
+    healthFilter.preset = preset;
+    healthFilter.initialized = true;
+    if (preset === "day") {
+      if (!healthFilter.selectedDate) healthFilter.selectedDate = anchor;
+    } else if (preset === "7d") {
+      healthFilter.endDate = anchor;
+      healthFilter.startDate = shiftIsoDate(anchor, -6);
+    } else if (preset === "14d") {
+      healthFilter.endDate = anchor;
+      healthFilter.startDate = shiftIsoDate(anchor, -13);
+    } else if (preset === "30d") {
+      healthFilter.endDate = anchor;
+      healthFilter.startDate = shiftIsoDate(anchor, -29);
+    } else if (preset === "block") {
+      healthFilter.startDate = DATA.meta.startDate;
+      healthFilter.endDate = DATA.meta.raceDate;
+    } else if (preset === "custom") {
+      if (!healthFilter.endDate) healthFilter.endDate = anchor;
+      if (!healthFilter.startDate || healthFilter.startDate > healthFilter.endDate) {
+        healthFilter.startDate = shiftIsoDate(healthFilter.endDate, -6);
+      }
+    }
+    renderGoogleHealthView();
+  }
+
+  function getActiveHealthWindow() {
+    ensureHealthFilterInitialized();
+    const isSingleDay = healthFilter.preset === "day";
+    const startDate = isSingleDay ? healthFilter.selectedDate : healthFilter.startDate;
+    const endDate = isSingleDay ? healthFilter.selectedDate : healthFilter.endDate;
+    const s = startDate <= endDate ? startDate : endDate;
+    const e = startDate <= endDate ? endDate : startDate;
+    const sParts = s.split("-").map(Number);
+    const eParts = e.split("-").map(Number);
+    const spanDays =
+      Math.round(
+        (Date.UTC(eParts[0], eParts[1] - 1, eParts[2]) -
+          Date.UTC(sParts[0], sParts[1] - 1, sParts[2])) /
+          86400000
+      ) + 1;
+    const summaryLabel = isSingleDay
+      ? `${formatReadableDate(s)} (${s})`
+      : `${formatReadableDate(s)} – ${formatReadableDate(e)} (${spanDays}d)`;
+    return { isSingleDay, startDate: s, endDate: e, spanDays, summaryLabel };
+  }
+
+  function avgNonNull(rows, key) {
+    const vals = rows.map((r) => r[key]).filter((v) => typeof v === "number" && Number.isFinite(v));
+    if (vals.length === 0) return null;
+    return vals.reduce((a, b) => a + b, 0) / vals.length;
+  }
+
+  function sumNonNull(rows, key) {
+    const vals = rows.map((r) => r[key]).filter((v) => typeof v === "number" && Number.isFinite(v));
+    if (vals.length === 0) return null;
+    return vals.reduce((a, b) => a + b, 0);
+  }
+
+  function minMaxNonNull(rows, key) {
+    const vals = rows.map((r) => r[key]).filter((v) => typeof v === "number" && Number.isFinite(v));
+    if (vals.length === 0) return null;
+    return { min: Math.min(...vals), max: Math.max(...vals), count: vals.length };
+  }
+
+  async function triggerGoogleHealthSync(startDate, endDate) {
+    try {
+      const rangeMsg =
+        startDate && endDate ? ` (${startDate} → ${endDate})` : "";
+      showToast(`Syncing Fitbit / Google Health${rangeMsg}...`);
+      if (!csrfToken) await syncWithServer();
+      const bodyObj = {};
+      if (startDate) bodyObj.startDate = startDate;
+      if (endDate) bodyObj.endDate = endDate;
+      const res = await window.fetch("/api/google-health/sync", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: {
+          "Content-Type": "application/json",
+          "X-CSRF-Token": csrfToken
+        },
+        body: JSON.stringify(bodyObj)
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast(data.error || "Google Health sync failed");
+        return;
+      }
+      if (Array.isArray(data.metrics)) healthState.metrics = data.metrics;
+      if (Array.isArray(data.exercises)) healthState.exercises = data.exercises;
+      if (Array.isArray(data.nutritionLogs)) healthState.nutritionLogs = data.nutritionLogs;
+      if (typeof data.hasNutritionScope === "boolean") {
+        healthState.hasNutritionScope = data.hasNutritionScope;
+      }
+      if (data.lastSyncedAt) healthState.lastSyncedAt = data.lastSyncedAt;
+      renderAll();
+      const exCount = Array.isArray(data.exercises) ? data.exercises.length : 0;
+      const warns = Array.isArray(data.warnings) ? data.warnings : [];
+      if (warns.includes("nutrition_scope_needed")) {
+        showToast(`Synced ${data.syncedDays || 0} days & ${exCount} workouts (add Nutrition scope for food/macros)`);
+      } else {
+        showToast(`Synced ${data.syncedDays || 0} days & ${exCount} workouts from Fitbit!`);
+      }
+    } catch (_err) {
+      showToast("Could not reach server for Google Health sync");
+    }
+  }
+
+  async function disconnectGoogleHealth(clearMetrics) {
+    try {
+      if (!csrfToken) await syncWithServer();
+      const res = await window.fetch("/api/google-health/disconnect", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: {
+          "Content-Type": "application/json",
+          "X-CSRF-Token": csrfToken
+        },
+        body: JSON.stringify({ clearMetrics: Boolean(clearMetrics) })
+      });
+      if (!res.ok) {
+        showToast("Could not update Google Health connection");
+        return;
+      }
+      const data = await res.json();
+      healthState.connected = false;
+      healthState.lastSyncedAt = 0;
+      healthState.hasNutritionScope = false;
+      if (Array.isArray(data.metrics)) healthState.metrics = data.metrics;
+      if (Array.isArray(data.exercises)) healthState.exercises = data.exercises;
+      if (Array.isArray(data.nutritionLogs)) healthState.nutritionLogs = data.nutritionLogs;
+      renderAll();
+      showToast(clearMetrics ? "Cleared synced Fitbit data" : "Disconnected Google Health");
+    } catch (_err) {
+      showToast("Network error updating Google Health");
+    }
+  }
+
+  function renderGoogleHealthView() {
+    const sideBadge = document.getElementById("sidebar-health-badge");
+    const heading = document.getElementById("ghealth-status-heading");
+    const pill = document.getElementById("ghealth-status-pill");
+    const copy = document.getElementById("ghealth-status-copy");
+    const oauthActions = document.getElementById("ghealth-oauth-actions");
+    const nutritionBanner = document.getElementById("ghealth-nutrition-banner");
+    const setupBox = document.getElementById("ghealth-setup-box");
+    const redirectEl = document.getElementById("ghealth-redirect-uri");
+
+    // Date & Range Filter Bar elements
+    const filterSummaryEl = document.getElementById("ghealth-filter-summary");
+    const dayControlsEl = document.getElementById("ghealth-day-controls");
+    const rangeControlsEl = document.getElementById("ghealth-range-controls");
+    const dayPickerEl = document.getElementById("ghealth-day-picker");
+    const rangeStartEl = document.getElementById("ghealth-range-start");
+    const rangeEndEl = document.getElementById("ghealth-range-end");
+    const syncRangeBtn = document.getElementById("btn-ghealth-sync-range");
+
+    // Dynamic Bento Labels
+    const lblSleep = document.getElementById("ghealth-lbl-sleep");
+    const lblRhr = document.getElementById("ghealth-lbl-rhr");
+    const lblHrv = document.getElementById("ghealth-lbl-hrv");
+    const lblSteps = document.getElementById("ghealth-lbl-steps");
+    const lblCals = document.getElementById("ghealth-lbl-cals");
+    const lblAzm = document.getElementById("ghealth-lbl-azm");
+    const lblKcal = document.getElementById("ghealth-lbl-kcal");
+    const lblProt = document.getElementById("ghealth-lbl-prot");
+    const lblCarbs = document.getElementById("ghealth-lbl-carbs");
+    const lblFat = document.getElementById("ghealth-lbl-fat");
+    const lblWater = document.getElementById("ghealth-lbl-water");
+
+    const lastSleepEl = document.getElementById("ghealth-last-sleep");
+    const sleepSubEl = document.getElementById("ghealth-sleep-sub");
+    const lastRhrEl = document.getElementById("ghealth-last-rhr");
+    const rhrSubEl = document.getElementById("ghealth-rhr-sub");
+    const lastHrvEl = document.getElementById("ghealth-last-hrv");
+    const hrvSubEl = document.getElementById("ghealth-hrv-sub");
+    const lastVitalsEl = document.getElementById("ghealth-last-vitals");
+    const vitalsSubEl = document.getElementById("ghealth-vitals-sub");
+
+    const sleepCard = document.getElementById("ghealth-sleep-card");
+    const sleepStageTitle = document.getElementById("ghealth-sleep-stage-title");
+    const sleepStageDate = document.getElementById("ghealth-sleep-stage-date");
+    const sleepStagesBar = document.getElementById("ghealth-sleep-stages-bar");
+    const sleepStagesLegend = document.getElementById("ghealth-sleep-stages-legend");
+
+    const lastWtEl = document.getElementById("ghealth-last-weight");
+    const wtSubEl = document.getElementById("ghealth-weight-sub");
+    const lastStepsEl = document.getElementById("ghealth-last-steps");
+    const stepsSubEl = document.getElementById("ghealth-steps-sub");
+    const lastCalsEl = document.getElementById("ghealth-last-cals");
+    const calsSubEl = document.getElementById("ghealth-cals-sub");
+    const lastAzmEl = document.getElementById("ghealth-last-azm");
+    const azmSubEl = document.getElementById("ghealth-azm-sub");
+
+    const nutrDateEl = document.getElementById("ghealth-nutr-date");
+    const nutrKcalEl = document.getElementById("ghealth-nutr-kcal");
+    const nutrBalanceEl = document.getElementById("ghealth-nutr-balance");
+    const nutrProtEl = document.getElementById("ghealth-nutr-protein");
+    const nutrProtSubEl = document.getElementById("ghealth-nutr-protein-sub");
+    const nutrCarbsEl = document.getElementById("ghealth-nutr-carbs");
+    const nutrFiberSubEl = document.getElementById("ghealth-nutr-fiber-sub");
+    const nutrFatEl = document.getElementById("ghealth-nutr-fat");
+    const nutrFatSubEl = document.getElementById("ghealth-nutr-fat-sub");
+    const nutrWaterEl = document.getElementById("ghealth-nutr-water");
+    const nutrWaterSubEl = document.getElementById("ghealth-nutr-water-sub");
+    const protMeter = document.getElementById("ghealth-protein-meter");
+    const protPctEl = document.getElementById("ghealth-protein-pct");
+    const protFillEl = document.getElementById("ghealth-protein-fill");
+    const nutrListEl = document.getElementById("ghealth-nutrition-list");
+
+    const exCountEl = document.getElementById("ghealth-exercises-count");
+    const exListEl = document.getElementById("ghealth-exercises-list");
+
+    const feedCount = document.getElementById("ghealth-feed-count");
+    const clearBtn = document.getElementById("btn-clear-ghealth");
+    const tableWrap = document.getElementById("ghealth-table-wrap");
+
+    const allMetrics = healthState.metrics || [];
+    const allExercises = healthState.exercises || [];
+    const allNutritionLogs = healthState.nutritionLogs || [];
+    const baselineRhr = getAverageRhrBaseline();
+
+    // Sync filter bar UI with active window
+    const win = getActiveHealthWindow();
+    document.querySelectorAll("#ghealth-preset-pills .health-preset-btn").forEach((btn) => {
+      btn.classList.toggle("active", btn.getAttribute("data-preset") === healthFilter.preset);
+    });
+    if (filterSummaryEl) filterSummaryEl.textContent = win.summaryLabel;
+    if (dayControlsEl) dayControlsEl.classList.toggle("hidden", !win.isSingleDay);
+    if (rangeControlsEl) rangeControlsEl.classList.toggle("hidden", win.isSingleDay);
+    if (dayPickerEl && dayPickerEl.value !== healthFilter.selectedDate) {
+      dayPickerEl.value = healthFilter.selectedDate;
+    }
+    if (rangeStartEl && rangeStartEl.value !== win.startDate) {
+      rangeStartEl.value = win.startDate;
+    }
+    if (rangeEndEl && rangeEndEl.value !== win.endDate) {
+      rangeEndEl.value = win.endDate;
+    }
+    if (syncRangeBtn) {
+      syncRangeBtn.classList.toggle("hidden", !healthState.connected);
+    }
+
+    // Filter metrics, exercises, and nutrition logs to the selected date or range
+    const filteredMetrics = allMetrics.filter(
+      (m) => m.date >= win.startDate && m.date <= win.endDate
+    );
+    const filteredExercises = allExercises.filter(
+      (ex) => ex.startDate >= win.startDate && ex.startDate <= win.endDate
+    );
+    const filteredNutritionLogs = allNutritionLogs.filter(
+      (nl) => nl.logDate >= win.startDate && nl.logDate <= win.endDate
+    );
+    const singleDayMetric = win.isSingleDay ? filteredMetrics[0] || null : null;
+
+    if (sideBadge) {
+      const show = healthState.connected || allMetrics.length > 0;
+      sideBadge.classList.toggle("hidden", !show);
+      sideBadge.textContent = healthState.connected ? "LIVE" : `${allMetrics.length}d`;
+    }
+    if (redirectEl && healthState.redirectUri) {
+      redirectEl.textContent = healthState.redirectUri;
+    }
+    if (nutritionBanner) {
+      const showUnlock = healthState.connected && !healthState.hasNutritionScope;
+      nutritionBanner.classList.toggle("hidden", !showUnlock);
+    }
+    if (clearBtn) clearBtn.classList.toggle("hidden", allMetrics.length === 0 && allExercises.length === 0);
+
+    // Dynamic card titles (exact day vs rolled-up range)
+    if (lblSleep) lblSleep.textContent = win.isSingleDay ? "SLEEP" : "AVG SLEEP";
+    if (lblRhr) lblRhr.textContent = win.isSingleDay ? "RESTING HR" : "AVG RESTING HR";
+    if (lblHrv) lblHrv.textContent = win.isSingleDay ? "HRV (RMSSD)" : "AVG HRV";
+    if (lblSteps) lblSteps.textContent = win.isSingleDay ? "STEPS" : "AVG STEPS / DAY";
+    if (lblCals) lblCals.textContent = win.isSingleDay ? "CALORIES BURNED" : "AVG BURNED / DAY";
+    if (lblAzm) lblAzm.textContent = win.isSingleDay ? "ACTIVE ZONE MIN" : "TOTAL ACTIVE ZONE";
+    if (lblKcal) lblKcal.textContent = win.isSingleDay ? "FOOD CALORIES" : "AVG FOOD KCAL";
+    if (lblProt) lblProt.textContent = win.isSingleDay ? "PROTEIN" : "AVG PROTEIN / DAY";
+    if (lblCarbs) lblCarbs.textContent = win.isSingleDay ? "CARBS" : "AVG CARBS / DAY";
+    if (lblFat) lblFat.textContent = win.isSingleDay ? "FAT" : "AVG FAT / DAY";
+    if (lblWater) lblWater.textContent = win.isSingleDay ? "HYDRATION" : "AVG WATER / DAY";
+
+    // Helper: latest reading on-or-before win.endDate for sparse metrics (Weight, Body Fat, VO2 Max)
+    const upToEnd = allMetrics.filter((m) => m.date <= win.endDate);
+    const latestWtInOrBefore = upToEnd.find((m) => m.weightKg != null) || allMetrics.find((m) => m.weightKg != null);
+    const latestBfInOrBefore = upToEnd.find((m) => m.bodyFatPct != null) || allMetrics.find((m) => m.bodyFatPct != null);
+    const latestVo2InOrBefore = upToEnd.find((m) => m.vo2Max != null) || allMetrics.find((m) => m.vo2Max != null);
+
+    // =========================================================================
+    // 1. RECOVERY & VITALS BENTO + SLEEP ARCHITECTURE
+    // =========================================================================
+    if (win.isSingleDay) {
+      const m = singleDayMetric;
+      if (lastSleepEl) lastSleepEl.textContent = m && m.sleepMin != null ? formatSleepMin(m.sleepMin) : "--";
+      if (sleepSubEl) {
+        sleepSubEl.textContent =
+          m && m.sleepMin != null
+            ? `${m.sleepMin >= 450 ? "Hit 7.5h+ goal!" : "Goal: 7.5+ hrs"} • ${m.date}`
+            : `No sleep logged on ${win.startDate}`;
+      }
+      if (lastRhrEl) lastRhrEl.textContent = m && m.rhrBpm != null ? `${Math.round(m.rhrBpm)} bpm` : "--";
+      if (rhrSubEl) {
+        rhrSubEl.textContent = baselineRhr != null ? `7-day baseline: ${baselineRhr} bpm` : "Resting heart rate";
+      }
+      if (lastHrvEl) lastHrvEl.textContent = m && m.hrvMs != null ? `${Math.round(m.hrvMs)} ms` : "--";
+      if (hrvSubEl) {
+        const recentHrvs = allMetrics.filter((x) => x.hrvMs != null).slice(0, 7);
+        const avg7 = avgNonNull(recentHrvs, "hrvMs");
+        hrvSubEl.textContent = avg7 != null ? `7-day avg: ${Math.round(avg7 * 10) / 10} ms` : "Recovery index";
+      }
+      if (lastVitalsEl) {
+        const vp = [];
+        if (m && m.spo2Pct != null) vp.push(`${m.spo2Pct}%`);
+        if (latestVo2InOrBefore) vp.push(`VO2 ${Math.round(latestVo2InOrBefore.vo2Max)}`);
+        lastVitalsEl.textContent = vp.length > 0 ? vp.join(" • ") : "--";
+      }
+      if (vitalsSubEl) {
+        const sp = [];
+        if (m && m.respRate != null) sp.push(`Resp ${m.respRate} br/m`);
+        if (latestVo2InOrBefore) sp.push(`VO2 ${latestVo2InOrBefore.date}`);
+        vitalsSubEl.textContent = sp.length > 0 ? sp.join(" • ") : "SpO2, Resp & VO2 Max";
+      }
+
+      // Single-day Sleep Stages
+      if (sleepCard && sleepStagesBar && sleepStagesLegend) {
+        const hasStages = m && (m.sleepDeepMin || m.sleepRemMin || m.sleepLightMin);
+        sleepCard.classList.toggle("hidden", !hasStages);
+        if (hasStages) {
+          const deep = m.sleepDeepMin || 0;
+          const rem = m.sleepRemMin || 0;
+          const light = m.sleepLightMin || 0;
+          const awake = m.sleepAwakeMin || 0;
+          const total = Math.max(1, deep + rem + light + awake);
+          if (sleepStageTitle) sleepStageTitle.textContent = `Sleep Architecture (${formatSleepMin(m.sleepMin)} asleep)`;
+          if (sleepStageDate) sleepStageDate.textContent = formatReadableDate(m.date);
+          renderSleepStagesVisual(sleepStagesBar, sleepStagesLegend, deep, rem, light, awake, total, false);
+        }
+      }
+    } else {
+      // Date Range Rollup for Recovery & Vitals
+      const avgSleep = avgNonNull(filteredMetrics, "sleepMin");
+      const sleepNights = filteredMetrics.filter((m) => m.sleepMin != null).length;
+      const hitGoalNights = filteredMetrics.filter((m) => m.sleepMin != null && m.sleepMin >= 450).length;
+      const avgRhr = avgNonNull(filteredMetrics, "rhrBpm");
+      const rhrMM = minMaxNonNull(filteredMetrics, "rhrBpm");
+      const avgHrv = avgNonNull(filteredMetrics, "hrvMs");
+      const hrvMM = minMaxNonNull(filteredMetrics, "hrvMs");
+      const avgSpo2 = avgNonNull(filteredMetrics, "spo2Pct");
+      const avgResp = avgNonNull(filteredMetrics, "respRate");
+
+      if (lastSleepEl) lastSleepEl.textContent = avgSleep != null ? formatSleepMin(Math.round(avgSleep)) : "--";
+      if (sleepSubEl) {
+        sleepSubEl.textContent =
+          sleepNights > 0
+            ? `${sleepNights} nights • ${hitGoalNights}/${sleepNights} hit 7.5h+`
+            : "No sleep data in range";
+      }
+      if (lastRhrEl) lastRhrEl.textContent = avgRhr != null ? `${Math.round(avgRhr * 10) / 10} bpm` : "--";
+      if (rhrSubEl) {
+        rhrSubEl.textContent = rhrMM ? `Range: ${Math.round(rhrMM.min)}–${Math.round(rhrMM.max)} bpm (${rhrMM.count}d)` : "No RHR in range";
+      }
+      if (lastHrvEl) lastHrvEl.textContent = avgHrv != null ? `${Math.round(avgHrv * 10) / 10} ms` : "--";
+      if (hrvSubEl) {
+        hrvSubEl.textContent = hrvMM ? `Range: ${Math.round(hrvMM.min)}–${Math.round(hrvMM.max)} ms (${hrvMM.count}d)` : "No HRV in range";
+      }
+      if (lastVitalsEl) {
+        const vp = [];
+        if (avgSpo2 != null) vp.push(`${Math.round(avgSpo2 * 10) / 10}%`);
+        if (latestVo2InOrBefore) vp.push(`VO2 ${Math.round(latestVo2InOrBefore.vo2Max)}`);
+        lastVitalsEl.textContent = vp.length > 0 ? vp.join(" • ") : "--";
+      }
+      if (vitalsSubEl) {
+        const sp = [];
+        if (avgResp != null) sp.push(`Avg Resp ${Math.round(avgResp * 10) / 10} br/m`);
+        if (latestVo2InOrBefore) sp.push(`VO2 ${latestVo2InOrBefore.date}`);
+        vitalsSubEl.textContent = sp.length > 0 ? sp.join(" • ") : "SpO2, Resp & VO2 Max";
+      }
+
+      // Range-averaged Sleep Stages
+      if (sleepCard && sleepStagesBar && sleepStagesLegend) {
+        const stagedRows = filteredMetrics.filter((m) => m.sleepDeepMin || m.sleepRemMin || m.sleepLightMin);
+        sleepCard.classList.toggle("hidden", stagedRows.length === 0);
+        if (stagedRows.length > 0) {
+          const avgDeep = Math.round(avgNonNull(stagedRows, "sleepDeepMin") || 0);
+          const avgRem = Math.round(avgNonNull(stagedRows, "sleepRemMin") || 0);
+          const avgLight = Math.round(avgNonNull(stagedRows, "sleepLightMin") || 0);
+          const avgAwake = Math.round(avgNonNull(stagedRows, "sleepAwakeMin") || 0);
+          const total = Math.max(1, avgDeep + avgRem + avgLight + avgAwake);
+          if (sleepStageTitle) {
+            sleepStageTitle.textContent = `Avg Sleep Architecture (${stagedRows.length} nights)`;
+          }
+          if (sleepStageDate) sleepStageDate.textContent = `${win.startDate} → ${win.endDate}`;
+          renderSleepStagesVisual(sleepStagesBar, sleepStagesLegend, avgDeep, avgRem, avgLight, avgAwake, total, true);
+        }
+      }
+    }
+
+    // =========================================================================
+    // 2. BODY COMPOSITION & DAILY ENERGY / ACTIVITY BENTO
+    // =========================================================================
+    if (lastWtEl) {
+      if (latestWtInOrBefore && latestBfInOrBefore) {
+        lastWtEl.textContent = `${latestWtInOrBefore.weightKg} kg • ${latestBfInOrBefore.bodyFatPct}%`;
+      } else if (latestWtInOrBefore) {
+        lastWtEl.textContent = `${latestWtInOrBefore.weightKg} kg`;
+      } else {
+        lastWtEl.textContent = "--";
+      }
+    }
+    if (wtSubEl) {
+      const rangeWts = filteredMetrics.filter((m) => m.weightKg != null);
+      if (!win.isSingleDay && rangeWts.length >= 2) {
+        const newest = rangeWts[0].weightKg;
+        const oldest = rangeWts[rangeWts.length - 1].weightKg;
+        const dRange = Math.round((newest - oldest) * 10) / 10;
+        wtSubEl.textContent = `${dRange > 0 ? "+" : ""}${dRange} kg in range (${rangeWts.length} weigh-ins)`;
+      } else if (latestWtInOrBefore) {
+        const delta = Math.round((latestWtInOrBefore.weightKg - 90.0) * 10) / 10;
+        wtSubEl.textContent = `${delta > 0 ? "+" : ""}${delta} kg vs 90 kg (${latestWtInOrBefore.date})`;
+      } else {
+        wtSubEl.textContent = "Goal: -2.5 to -3.5 kg";
+      }
+    }
+
+    if (win.isSingleDay) {
+      const m = singleDayMetric;
+      if (lastStepsEl) lastStepsEl.textContent = m && m.steps != null ? m.steps.toLocaleString() : "--";
+      if (stepsSubEl) {
+        stepsSubEl.textContent =
+          m && m.distanceKm != null ? `${m.distanceKm} km walked/run` : `Steps on ${win.startDate}`;
+      }
+      if (lastCalsEl) {
+        lastCalsEl.textContent = m && m.caloriesBurned != null ? `${m.caloriesBurned.toLocaleString()} kcal` : "--";
+      }
+      if (calsSubEl) {
+        calsSubEl.textContent = m && m.caloriesBurned != null ? `Total burn on ${m.date}` : "No burn data for date";
+      }
+      if (lastAzmEl) lastAzmEl.textContent = m && m.activeZoneMin != null ? `${m.activeZoneMin} AZM` : "--";
+      if (azmSubEl) {
+        const bits = [];
+        if (m && m.activeMinModVig != null) bits.push(`${m.activeMinModVig} mod/vig min`);
+        if (m && m.distanceKm != null) bits.push(`${m.distanceKm} km`);
+        azmSubEl.textContent = bits.length > 0 ? bits.join(" • ") : "Active zones & distance";
+      }
+    } else {
+      const avgSteps = avgNonNull(filteredMetrics, "steps");
+      const totSteps = sumNonNull(filteredMetrics, "steps");
+      const stepsDays = filteredMetrics.filter((m) => m.steps != null).length;
+      const avgCals = avgNonNull(filteredMetrics, "caloriesBurned");
+      const totCals = sumNonNull(filteredMetrics, "caloriesBurned");
+      const calsDays = filteredMetrics.filter((m) => m.caloriesBurned != null).length;
+      const totAzm = sumNonNull(filteredMetrics, "activeZoneMin");
+      const avgAzm = avgNonNull(filteredMetrics, "activeZoneMin");
+      const totDist = sumNonNull(filteredMetrics, "distanceKm");
+
+      if (lastStepsEl) lastStepsEl.textContent = avgSteps != null ? Math.round(avgSteps).toLocaleString() : "--";
+      if (stepsSubEl) {
+        stepsSubEl.textContent =
+          totSteps != null ? `Total: ${Math.round(totSteps).toLocaleString()} (${stepsDays}d)` : "No steps in range";
+      }
+      if (lastCalsEl) {
+        lastCalsEl.textContent = avgCals != null ? `${Math.round(avgCals).toLocaleString()} kcal` : "--";
+      }
+      if (calsSubEl) {
+        calsSubEl.textContent =
+          totCals != null ? `Total: ${Math.round(totCals).toLocaleString()} kcal (${calsDays}d)` : "No burn data in range";
+      }
+      if (lastAzmEl) lastAzmEl.textContent = totAzm != null ? `${Math.round(totAzm)} AZM` : "--";
+      if (azmSubEl) {
+        const bits = [];
+        if (avgAzm != null) bits.push(`Avg ${Math.round(avgAzm)}/d`);
+        if (totDist != null) bits.push(`${Math.round(totDist * 10) / 10} km total`);
+        azmSubEl.textContent = bits.length > 0 ? bits.join(" • ") : "No zone data in range";
+      }
+    }
+
+    // =========================================================================
+    // 3. NUTRITION, MACROS & HYDRATION
+    // =========================================================================
+    const nutrDays = filteredMetrics.filter(
+      (m) => m.foodKcal != null || m.proteinG != null || m.carbsG != null || m.fatG != null || m.waterMl != null
+    );
+    const dispFoodKcal = win.isSingleDay
+      ? singleDayMetric && singleDayMetric.foodKcal
+      : avgNonNull(filteredMetrics, "foodKcal");
+    const dispProt = win.isSingleDay
+      ? singleDayMetric && singleDayMetric.proteinG
+      : avgNonNull(filteredMetrics, "proteinG");
+    const dispCarbs = win.isSingleDay
+      ? singleDayMetric && singleDayMetric.carbsG
+      : avgNonNull(filteredMetrics, "carbsG");
+    const dispFat = win.isSingleDay
+      ? singleDayMetric && singleDayMetric.fatG
+      : avgNonNull(filteredMetrics, "fatG");
+    const dispFiber = win.isSingleDay
+      ? singleDayMetric && singleDayMetric.fiberG
+      : avgNonNull(filteredMetrics, "fiberG");
+    const dispWater = win.isSingleDay
+      ? singleDayMetric && singleDayMetric.waterMl
+      : avgNonNull(filteredMetrics, "waterMl");
+
+    if (nutrDateEl) {
+      if (nutrDays.length > 0) {
+        nutrDateEl.textContent = win.isSingleDay
+          ? formatReadableDate(win.startDate)
+          : `${nutrDays.length} day${nutrDays.length === 1 ? "" : "s"} logged in range`;
+      } else if (healthState.connected && !healthState.hasNutritionScope) {
+        nutrDateEl.textContent = "Add Nutrition scope to sync";
+      } else {
+        nutrDateEl.textContent = win.isSingleDay
+          ? `No food logs on ${win.startDate}`
+          : "No food logs in selected range";
+      }
+    }
+    if (nutrKcalEl) {
+      nutrKcalEl.textContent = dispFoodKcal != null ? `${Math.round(dispFoodKcal).toLocaleString()} kcal` : "--";
+    }
+    if (nutrBalanceEl) {
+      const pairedDays = filteredMetrics.filter((m) => m.foodKcal != null && m.caloriesBurned != null);
+      if (pairedDays.length > 0) {
+        const avgNet = Math.round(
+          pairedDays.reduce((s, m) => s + (m.foodKcal - m.caloriesBurned), 0) / pairedDays.length
+        );
+        nutrBalanceEl.textContent = `${avgNet > 0 ? "+" : ""}${avgNet.toLocaleString()} kcal${
+          win.isSingleDay ? " net vs burn" : "/d avg net"
+        }`;
+      } else {
+        nutrBalanceEl.textContent = "Mon–Fri goal: -300 to -400 kcal";
+      }
+    }
+    if (nutrProtEl) nutrProtEl.textContent = dispProt != null ? `${Math.round(dispProt)}g` : "--";
+    if (nutrProtSubEl) {
+      if (dispProt != null) {
+        nutrProtSubEl.textContent =
+          dispProt >= 160 ? "Hit 160–180g target!" : `${Math.round(160 - dispProt)}g below 160g floor`;
+      } else {
+        nutrProtSubEl.textContent = "Target: 160–180g / day";
+      }
+    }
+    if (nutrCarbsEl) nutrCarbsEl.textContent = dispCarbs != null ? `${Math.round(dispCarbs)}g` : "--";
+    if (nutrFiberSubEl) {
+      nutrFiberSubEl.textContent =
+        dispFiber != null ? `Fiber: ${Math.round(dispFiber)}g` : "Fuel for long runs";
+    }
+    if (nutrFatEl) nutrFatEl.textContent = dispFat != null ? `${Math.round(dispFat)}g` : "--";
+    if (nutrFatSubEl) nutrFatSubEl.textContent = "Daily dietary fat";
+    if (nutrWaterEl) nutrWaterEl.textContent = dispWater != null ? formatWaterMl(dispWater) : "--";
+    if (nutrWaterSubEl) {
+      nutrWaterSubEl.textContent =
+        dispWater != null ? `${Math.round(dispWater)} ml${win.isSingleDay ? "" : "/day avg"}` : "Hydration log";
+    }
+    if (protMeter && protPctEl && protFillEl) {
+      const hasProt = dispProt != null;
+      protMeter.classList.toggle("hidden", !hasProt);
+      if (hasProt) {
+        const pct = Math.min(100, Math.round((dispProt / 170) * 100));
+        protPctEl.textContent = `${Math.round(dispProt)}g / 170g (${pct}%)`;
+        protFillEl.style.width = `${pct}%`;
+      }
+    }
+
+    if (nutrListEl) {
+      nutrListEl.replaceChildren();
+      if (filteredNutritionLogs.length === 0) {
+        const empty = document.createElement("p");
+        empty.className = "strava-empty";
+        empty.textContent = healthState.connected && !healthState.hasNutritionScope
+          ? "Grant the Nutrition scope above and reconnect to pull Fitbit Food logs, Protein, Carbs, Fats & Water."
+          : win.isSingleDay
+          ? `No food entries logged on ${win.startDate}.`
+          : `No food entries logged between ${win.startDate} and ${win.endDate}.`;
+        nutrListEl.appendChild(empty);
+      } else {
+        filteredNutritionLogs.slice(0, 25).forEach((nl) => {
+          const row = document.createElement("div");
+          row.className = "strava-run-row fitbit-meal-row";
+
+          const left = document.createElement("div");
+          left.className = "strava-run-left";
+
+          const title = document.createElement("span");
+          title.className = "strava-run-title";
+          title.textContent = nl.foodName;
+
+          const meta = document.createElement("span");
+          meta.className = "strava-run-meta";
+          const mBits = [nl.logDate, nl.mealType];
+          if (nl.proteinG != null) mBits.push(`P ${nl.proteinG}g`);
+          if (nl.carbsG != null) mBits.push(`C ${nl.carbsG}g`);
+          if (nl.fatG != null) mBits.push(`F ${nl.fatG}g`);
+          if (nl.fiberG != null) mBits.push(`Fiber ${nl.fiberG}g`);
+          meta.textContent = mBits.join(" • ");
+
+          left.appendChild(title);
+          left.appendChild(meta);
+
+          const right = document.createElement("div");
+          right.className = "strava-run-right";
+          const badge = document.createElement("span");
+          badge.className = "fitbit-macro-badge";
+          badge.textContent = nl.calories != null ? `${nl.calories} kcal` : "Logged";
+          right.appendChild(badge);
+
+          row.appendChild(left);
+          row.appendChild(right);
+          nutrListEl.appendChild(row);
+        });
+      }
+    }
+
+    // =========================================================================
+    // 4. SYNCED FITBIT EXERCISES / WORKOUTS FEED (Filtered to Selected Window)
+    // =========================================================================
+    if (exCountEl) {
+      exCountEl.textContent = `${filteredExercises.length} workout${filteredExercises.length === 1 ? "" : "s"}`;
+    }
+    if (exListEl) {
+      exListEl.replaceChildren();
+      if (filteredExercises.length === 0) {
+        const empty = document.createElement("p");
+        empty.className = "strava-empty";
+        empty.textContent = win.isSingleDay
+          ? `No Fitbit workouts recorded on ${win.startDate}. Switch to 7D Rollup or pick another date above.`
+          : `No Fitbit workouts recorded between ${win.startDate} and ${win.endDate}.`;
+        exListEl.appendChild(empty);
+      } else {
+        filteredExercises.slice(0, 30).forEach((ex) => {
+          const row = document.createElement("div");
+          const etUpper = (ex.exerciseType || "").toUpperCase();
+          row.className = "strava-run-row fitbit-ex-row";
+          if (etUpper.includes("WEIGHT") || etUpper.includes("STRENGTH") || etUpper.includes("GYM")) {
+            row.classList.add("is-gym");
+          } else if (etUpper.includes("RUN") || etUpper.includes("TREADMILL")) {
+            row.classList.add("is-run");
+          }
+
+          const left = document.createElement("div");
+          left.className = "strava-run-left";
+
+          const title = document.createElement("span");
+          title.className = "strava-run-title";
+          title.textContent = ex.name;
+
+          const meta = document.createElement("span");
+          meta.className = "strava-run-meta";
+          const eBits = [ex.startDate, formatDurationMin(ex.durationSec)];
+          if (ex.distanceKm != null) eBits.push(`${ex.distanceKm} km`);
+          if (ex.avgHr != null) eBits.push(`Avg HR ${Math.round(ex.avgHr)}`);
+          if (ex.activeZoneMin != null) eBits.push(`${ex.activeZoneMin} AZM`);
+          if (ex.steps != null && ex.steps > 0) eBits.push(`${ex.steps.toLocaleString()} steps`);
+          meta.textContent = eBits.join(" • ");
+
+          left.appendChild(title);
+          left.appendChild(meta);
+
+          const right = document.createElement("div");
+          right.className = "strava-run-right";
+          const badge = document.createElement("span");
+          badge.className = "fitbit-badge";
+          badge.textContent = ex.calories != null ? `${ex.calories} kcal` : formatDurationMin(ex.durationSec);
+          right.appendChild(badge);
+
+          row.appendChild(left);
+          row.appendChild(right);
+          exListEl.appendChild(row);
+        });
+      }
+    }
+
+    // =========================================================================
+    // 5. OAUTH CONNECTION HEADER CONTROLS
+    // =========================================================================
+    if (oauthActions) oauthActions.replaceChildren();
+
+    if (healthState.connected) {
+      if (heading) heading.textContent = "Fitbit / Google Health Connected";
+      if (pill) {
+        pill.textContent = "Connected";
+        pill.className = "strava-pill is-health-connected";
+      }
+      if (copy) {
+        const lastTxt = healthState.lastSyncedAt
+          ? `Last synced ${new Date(healthState.lastSyncedAt).toLocaleString()}.`
+          : "Connected and ready to sync.";
+        copy.textContent = `${lastTxt} Use the date & range filter below to inspect any specific day or rolled-up multi-day averages.`;
+      }
+      if (setupBox) setupBox.classList.add("hidden");
+
+      if (oauthActions) {
+        const syncBtn = document.createElement("button");
+        syncBtn.type = "button";
+        syncBtn.className = "pill-btn pill-btn-health";
+        syncBtn.textContent = "↻ Sync Fitbit Now";
+        syncBtn.addEventListener("click", () => triggerGoogleHealthSync());
+
+        const discBtn = document.createElement("button");
+        discBtn.type = "button";
+        discBtn.className = "pill-btn";
+        discBtn.textContent = "Disconnect";
+        discBtn.addEventListener("click", () => disconnectGoogleHealth(false));
+
+        oauthActions.appendChild(syncBtn);
+        oauthActions.appendChild(discBtn);
+      }
+    } else if (healthState.configured) {
+      if (heading) heading.textContent = "Ready to Connect Fitbit / Google Health";
+      if (pill) {
+        pill.textContent = "Ready";
+        pill.className = "strava-pill";
+      }
+      if (copy) {
+        copy.textContent =
+          "Google Health API credentials are loaded on the server. Click below and pick your personal Gmail (Fitbit account) to authorize read-only access.";
+      }
+      if (setupBox) setupBox.classList.add("hidden");
+
+      if (oauthActions) {
+        const connectLink = document.createElement("a");
+        connectLink.className = "pill-btn pill-btn-health";
+        connectLink.href = "/api/google-health/connect";
+        connectLink.textContent = "Connect Fitbit / Google Health ↗";
+        oauthActions.appendChild(connectLink);
+      }
+    } else {
+      if (heading) heading.textContent = "Google Health Credentials Not Found";
+      if (pill) {
+        pill.textContent = "Setup Needed";
+        pill.className = "strava-pill";
+      }
+      if (copy) {
+        copy.textContent =
+          "Add GOOGLE_HEALTH_CLIENT_ID and GOOGLE_HEALTH_CLIENT_SECRET to Secret Manager (Cloud Run) or local env.py to enable one-click Fitbit sync.";
+      }
+      if (setupBox) setupBox.classList.remove("hidden");
+    }
+
+    // =========================================================================
+    // 6. DAILY TELEMETRY TABLE (Click any row to inspect that exact day!)
+    // =========================================================================
+    const tableRows = win.isSingleDay ? allMetrics.slice(0, 30) : filteredMetrics;
+    if (feedCount) {
+      feedCount.textContent = win.isSingleDay
+        ? `${tableRows.length} synced days • Tap a row to view`
+        : `${tableRows.length} day${tableRows.length === 1 ? "" : "s"} in range`;
+    }
+    if (tableWrap) {
+      tableWrap.replaceChildren();
+      if (tableRows.length === 0) {
+        const empty = document.createElement("p");
+        empty.className = "strava-empty";
+        empty.style.padding = "12px 14px";
+        empty.textContent = allMetrics.length === 0
+          ? "No Fitbit / Google Health metrics synced yet. Connect above to pull your daily Recovery, Activity & Nutrition data."
+          : `No synced days found between ${win.startDate} and ${win.endDate}. Click "↻ Fetch Range" above to pull older Fitbit history.`;
+        tableWrap.appendChild(empty);
+      } else {
+        const hasAnyNutrition = tableRows.some((m) => m.foodKcal != null || m.proteinG != null);
+        const table = document.createElement("table");
+        table.className = "mileage-table";
+
+        const thead = document.createElement("thead");
+        const hRow = document.createElement("tr");
+        const cols = ["Date", "Sleep", "RHR", "HRV", "SpO2", "Steps", "Burned", "AZM"];
+        if (hasAnyNutrition) cols.push("Food / Prot");
+        cols.push("Readiness");
+        cols.forEach((col) => {
+          const th = document.createElement("th");
+          th.textContent = col;
+          hRow.appendChild(th);
+        });
+        thead.appendChild(hRow);
+        table.appendChild(thead);
+
+        const tbody = document.createElement("tbody");
+        tableRows.slice(0, 60).forEach((m) => {
+          const tr = document.createElement("tr");
+          tr.className = "health-table-row-btn";
+          if (win.isSingleDay && m.date === win.startDate) {
+            tr.classList.add("is-selected");
+          }
+          tr.title = `Click to inspect ${m.date}`;
+          tr.addEventListener("click", () => {
+            healthFilter.preset = "day";
+            healthFilter.selectedDate = m.date;
+            healthFilter.initialized = true;
+            renderGoogleHealthView();
+          });
+
+          const rd = evaluateReadiness(m, baselineRhr);
+          const values = [
+            m.date,
+            m.sleepMin != null ? formatSleepMin(m.sleepMin) : "—",
+            m.rhrBpm != null ? `${Math.round(m.rhrBpm)}` : "—",
+            m.hrvMs != null ? `${Math.round(m.hrvMs)} ms` : "—",
+            m.spo2Pct != null ? `${m.spo2Pct}%` : "—",
+            m.steps != null ? m.steps.toLocaleString() : "—",
+            m.caloriesBurned != null ? `${m.caloriesBurned.toLocaleString()}` : "—",
+            m.activeZoneMin != null ? `${m.activeZoneMin}` : "—"
+          ];
+          if (hasAnyNutrition) {
+            const fp = [];
+            if (m.foodKcal != null) fp.push(`${m.foodKcal} kcal`);
+            if (m.proteinG != null) fp.push(`${Math.round(m.proteinG)}g P`);
+            values.push(fp.length > 0 ? fp.join(" / ") : "—");
+          }
+          values.forEach((v) => {
+            const td = document.createElement("td");
+            td.textContent = v;
+            tr.appendChild(td);
+          });
+
+          const tdRd = document.createElement("td");
+          const chip = document.createElement("span");
+          chip.className = `readiness-chip readiness-${rd.level}`;
+          chip.textContent = rd.label;
+          tdRd.appendChild(chip);
+          tr.appendChild(tdRd);
+
+          tbody.appendChild(tr);
+        });
+        table.appendChild(tbody);
+        tableWrap.appendChild(table);
+      }
+    }
+
+    // Update interactive metric chart panel (if open) + active tile ring
+    renderHealthMetricChart(win, allMetrics);
+  }
+
+  function getHealthChartConfig(metricKey) {
+    const map = {
+      sleep: {
+        key: "sleepMin",
+        title: "Sleep Duration",
+        defaultType: "bar",
+        color: "var(--aqua)",
+        goal: 450,
+        goalLabel: "7.5h goal",
+        additive: false,
+        tightY: false,
+        formatVal: (v) => formatSleepMin(Math.round(v)),
+        formatAxis: (v) => `${(v / 60).toFixed(1)}h`
+      },
+      rhr: {
+        key: "rhrBpm",
+        title: "Resting Heart Rate",
+        defaultType: "line",
+        color: "var(--tangerine)",
+        additive: false,
+        tightY: true,
+        formatVal: (v) => `${Math.round(v * 10) / 10} bpm`,
+        formatAxis: (v) => `${Math.round(v)}`
+      },
+      hrv: {
+        key: "hrvMs",
+        title: "Heart Rate Variability (HRV)",
+        defaultType: "line",
+        color: "var(--violet)",
+        additive: false,
+        tightY: true,
+        formatVal: (v) => `${Math.round(v * 10) / 10} ms`,
+        formatAxis: (v) => `${Math.round(v)}`
+      },
+      spo2: {
+        key: "spo2Pct",
+        title: "Blood Oxygen (SpO2)",
+        defaultType: "line",
+        color: "var(--cobalt)",
+        additive: false,
+        tightY: true,
+        formatVal: (v) => `${Math.round(v * 10) / 10}%`,
+        formatAxis: (v) => `${Math.round(v)}%`
+      },
+      weight: {
+        key: "weightKg",
+        title: "Body Weight",
+        defaultType: "line",
+        color: "var(--volt)",
+        additive: false,
+        tightY: true,
+        fallbackAllHistory: true,
+        formatVal: (v) => `${Math.round(v * 100) / 100} kg`,
+        formatAxis: (v) => `${v.toFixed(1)}`
+      },
+      steps: {
+        key: "steps",
+        title: "Daily Steps",
+        defaultType: "bar",
+        color: "var(--aqua)",
+        goal: 10000,
+        goalLabel: "10k",
+        additive: true,
+        tightY: false,
+        formatVal: (v) => `${Math.round(v).toLocaleString()} steps`,
+        formatAxis: (v) => (v >= 1000 ? `${(v / 1000).toFixed(v % 1000 === 0 ? 0 : 1)}k` : `${Math.round(v)}`)
+      },
+      cals: {
+        key: "caloriesBurned",
+        title: "Calories Burned",
+        defaultType: "bar",
+        color: "var(--tangerine)",
+        additive: true,
+        tightY: false,
+        formatVal: (v) => `${Math.round(v).toLocaleString()} kcal`,
+        formatAxis: (v) => `${Math.round(v).toLocaleString()}`
+      },
+      azm: {
+        key: "activeZoneMin",
+        title: "Active Zone Minutes",
+        defaultType: "bar",
+        color: "var(--volt)",
+        additive: true,
+        tightY: false,
+        formatVal: (v) => `${Math.round(v)} AZM`,
+        formatAxis: (v) => `${Math.round(v)}`
+      },
+      foodKcal: {
+        key: "foodKcal",
+        title: "Food Calories",
+        defaultType: "bar",
+        color: "var(--cobalt)",
+        additive: true,
+        tightY: false,
+        formatVal: (v) => `${Math.round(v).toLocaleString()} kcal`,
+        formatAxis: (v) => `${Math.round(v).toLocaleString()}`
+      },
+      protein: {
+        key: "proteinG",
+        title: "Daily Protein",
+        defaultType: "bar",
+        color: "var(--volt)",
+        goal: 170,
+        goalLabel: "170g goal",
+        additive: true,
+        tightY: false,
+        formatVal: (v) => `${Math.round(v * 10) / 10}g`,
+        formatAxis: (v) => `${Math.round(v)}g`
+      },
+      carbs: {
+        key: "carbsG",
+        title: "Daily Carbs",
+        defaultType: "bar",
+        color: "var(--cobalt)",
+        additive: true,
+        tightY: false,
+        formatVal: (v) => `${Math.round(v * 10) / 10}g`,
+        formatAxis: (v) => `${Math.round(v)}g`
+      },
+      fat: {
+        key: "fatG",
+        title: "Daily Fat",
+        defaultType: "bar",
+        color: "var(--violet)",
+        additive: true,
+        tightY: false,
+        formatVal: (v) => `${Math.round(v * 10) / 10}g`,
+        formatAxis: (v) => `${Math.round(v)}g`
+      },
+      water: {
+        key: "waterMl",
+        title: "Daily Hydration",
+        defaultType: "bar",
+        color: "var(--aqua)",
+        goal: 3000,
+        goalLabel: "3.0L",
+        additive: true,
+        tightY: false,
+        formatVal: (v) => formatWaterMl(v),
+        formatAxis: (v) => `${(v / 1000).toFixed(1)}L`
+      }
+    };
+    return map[metricKey] || null;
+  }
+
+  function formatShortAxisDate(isoStr) {
+    if (!isoStr || isoStr.length !== 10) return isoStr || "";
+    const parts = isoStr.split("-").map(Number);
+    const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    return `${months[parts[1] - 1]} ${parts[2]}`;
+  }
+
+  function renderHealthMetricChart(win, allMetrics) {
+    const card = document.getElementById("ghealth-chart-card");
+    const kickerEl = document.getElementById("ghealth-chart-kicker");
+    const titleEl = document.getElementById("ghealth-chart-title");
+    const statsEl = document.getElementById("ghealth-chart-stats");
+    const hoverEl = document.getElementById("ghealth-chart-hover");
+    const canvasEl = document.getElementById("ghealth-chart-canvas");
+
+    // Highlight whichever metric tile is currently active
+    document.querySelectorAll(".health-metric-clickable").forEach((tile) => {
+      tile.classList.toggle(
+        "is-chart-active",
+        tile.getAttribute("data-metric") === healthChartState.activeMetric
+      );
+    });
+
+    if (!card || !canvasEl) return;
+    const cfg = getHealthChartConfig(healthChartState.activeMetric);
+    if (!cfg) {
+      card.classList.add("hidden");
+      return;
+    }
+    card.classList.remove("hidden");
+
+    // Sync Bars / Line active toggle
+    document.querySelectorAll(".health-chart-type-btn").forEach((btn) => {
+      btn.classList.toggle("active", btn.getAttribute("data-chart-type") === healthChartState.chartType);
+    });
+
+    // Determine effective chart date window:
+    // - In Range mode: exact selected date range
+    // - In Single Day mode: 14-day trend ending on the selected date (with selected day highlighted!)
+    let chartStart = win.startDate;
+    let chartEnd = win.endDate;
+    let windowNote = `${formatShortAxisDate(chartStart)} – ${formatShortAxisDate(chartEnd)}`;
+    if (win.isSingleDay) {
+      chartStart = shiftIsoDate(win.endDate, -13);
+      chartEnd = win.endDate;
+      windowNote = `14-day trend ending ${formatShortAxisDate(chartEnd)} • Selected day highlighted`;
+    }
+
+    let series = allMetrics
+      .filter((m) => m.date >= chartStart && m.date <= chartEnd && typeof m[cfg.key] === "number")
+      .map((m) => ({ date: m.date, value: m[cfg.key] }))
+      .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+
+    // For sparse metrics like Weight, fall back to all logged history if <2 points in selected window
+    if (cfg.fallbackAllHistory && series.length < 2) {
+      const allPts = allMetrics
+        .filter((m) => typeof m[cfg.key] === "number")
+        .map((m) => ({ date: m.date, value: m[cfg.key] }))
+        .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+      if (allPts.length > series.length) {
+        series = allPts;
+        windowNote = `All ${allPts.length} logged weigh-in${allPts.length === 1 ? "" : "s"}`;
+      }
+    }
+
+    if (kickerEl) kickerEl.textContent = windowNote.toUpperCase();
+    if (titleEl) titleEl.textContent = cfg.title;
+
+    if (statsEl) statsEl.replaceChildren();
+    canvasEl.replaceChildren();
+
+    if (series.length === 0) {
+      if (hoverEl) hoverEl.textContent = "No data in window";
+      const empty = document.createElement("p");
+      empty.className = "strava-empty";
+      empty.style.padding = "18px 10px";
+      empty.style.textAlign = "center";
+      empty.textContent = `No ${cfg.title.toLowerCase()} readings found for this window. Pick a wider range or click "↻ Fetch Range".`;
+      canvasEl.appendChild(empty);
+      return;
+    }
+
+    const vals = series.map((p) => p.value);
+    const minVal = Math.min(...vals);
+    const maxVal = Math.max(...vals);
+    const sumVal = vals.reduce((a, b) => a + b, 0);
+    const avgVal = sumVal / vals.length;
+
+    const addStatChip = (label, valText) => {
+      if (!statsEl) return;
+      const chip = document.createElement("span");
+      chip.className = "health-chart-stat-chip";
+      chip.appendChild(document.createTextNode(`${label}: `));
+      const strong = document.createElement("strong");
+      strong.textContent = valText;
+      chip.appendChild(strong);
+      statsEl.appendChild(chip);
+    };
+
+    addStatChip("Avg", cfg.formatVal(avgVal));
+    addStatChip("Min", cfg.formatVal(minVal));
+    addStatChip("Max", cfg.formatVal(maxVal));
+    if (cfg.additive && series.length > 1) {
+      addStatChip("Total", cfg.formatVal(sumVal));
+    } else if (series.length > 1) {
+      const diff = Math.round((series[series.length - 1].value - series[0].value) * 10) / 10;
+      addStatChip("Δ", `${diff > 0 ? "+" : ""}${diff}`);
+    }
+
+    const latestPt = series[series.length - 1];
+    const defaultHoverPt =
+      (win.isSingleDay && series.find((p) => p.date === win.startDate)) || latestPt;
+    const setHoverReadout = (pt) => {
+      if (!hoverEl || !pt) return;
+      hoverEl.textContent = `${formatReadableDate(pt.date)}: ${cfg.formatVal(pt.value)}`;
+    };
+    setHoverReadout(defaultHoverPt);
+
+    // Pure SVG Chart Rendering (strict createElementNS DOM construction)
+    const SVG_NS = "http://www.w3.org/2000/svg";
+    const svgEl = (tag, attrs) => {
+      const el = document.createElementNS(SVG_NS, tag);
+      if (attrs) {
+        Object.keys(attrs).forEach((k) => el.setAttribute(k, String(attrs[k])));
+      }
+      return el;
+    };
+
+    const W = 680;
+    const H = 215;
+    const padL = 50;
+    const padR = 18;
+    const padT = 18;
+    const padB = 34;
+    const plotW = W - padL - padR;
+    const plotH = H - padT - padB;
+
+    const refVal = typeof cfg.goal === "number" ? cfg.goal : avgVal;
+    const refText = typeof cfg.goal === "number" ? cfg.goalLabel : "Avg";
+
+    let yMin = 0;
+    let yMax = Math.max(maxVal, refVal || 0) * 1.12;
+    if (cfg.tightY && healthChartState.chartType === "line") {
+      const span = Math.max(maxVal - minVal, 2);
+      yMin = Math.max(0, minVal - span * 0.25);
+      yMax = maxVal + span * 0.25;
+    } else if (cfg.tightY) {
+      const span = Math.max(maxVal - minVal, 2);
+      yMin = Math.max(0, minVal - span * 0.4);
+      yMax = maxVal + span * 0.15;
+    }
+    if (yMax <= yMin) yMax = yMin + 10;
+
+    const yFor = (v) => padT + plotH - ((v - yMin) / (yMax - yMin)) * plotH;
+
+    const svg = svgEl("svg", {
+      class: "health-svg-chart",
+      viewBox: `0 0 ${W} ${H}`,
+      role: "img",
+      "aria-label": `${cfg.title} chart`
+    });
+
+    // Horizontal grid lines + Y-axis labels (4 ticks)
+    const tickCount = 3;
+    for (let i = 0; i <= tickCount; i += 1) {
+      const frac = i / tickCount;
+      const tickVal = yMin + (yMax - yMin) * frac;
+      const y = yFor(tickVal);
+      svg.appendChild(svgEl("line", { x1: padL, y1: y, x2: W - padR, y2: y, class: "hc-grid-line" }));
+      const lbl = svgEl("text", {
+        x: padL - 7,
+        y: y + 3.5,
+        "text-anchor": "end",
+        class: "hc-axis-label"
+      });
+      lbl.textContent = cfg.formatAxis(tickVal);
+      svg.appendChild(lbl);
+    }
+
+    // Dashed Goal / Average Reference Line
+    if (refVal != null && refVal >= yMin && refVal <= yMax) {
+      const ry = yFor(refVal);
+      svg.appendChild(svgEl("line", { x1: padL, y1: ry, x2: W - padR, y2: ry, class: "hc-ref-line" }));
+      const rLbl = svgEl("text", {
+        x: W - padR,
+        y: Math.max(padT + 10, ry - 4),
+        "text-anchor": "end",
+        class: "hc-ref-label"
+      });
+      rLbl.textContent = refText;
+      svg.appendChild(rLbl);
+    }
+
+    const n = series.length;
+    const slotW = plotW / Math.max(n, 1);
+    const xCenter = (idx) => (n === 1 ? padL + plotW / 2 : padL + slotW * idx + slotW / 2);
+
+    if (healthChartState.chartType === "bar") {
+      const barW = Math.max(8, Math.min(34, slotW * 0.62));
+      series.forEach((pt, idx) => {
+        const cx = xCenter(idx);
+        const yTop = yFor(pt.value);
+        const barH = Math.max(3, padT + plotH - yTop);
+        const isSelected = win.isSingleDay && pt.date === win.startDate;
+        const rect = svgEl("rect", {
+          x: cx - barW / 2,
+          y: yTop,
+          width: barW,
+          height: barH,
+          rx: Math.min(6, barW / 3),
+          fill: isSelected ? "var(--volt)" : cfg.color,
+          opacity: isSelected ? "1" : "0.86",
+          class: isSelected ? "hc-bar hc-bar-selected" : "hc-bar",
+          tabindex: "0"
+        });
+        const tip = svgEl("title");
+        tip.textContent = `${formatReadableDate(pt.date)}: ${cfg.formatVal(pt.value)}`;
+        rect.appendChild(tip);
+
+        rect.addEventListener("mouseenter", () => setHoverReadout(pt));
+        rect.addEventListener("focus", () => setHoverReadout(pt));
+        rect.addEventListener("click", () => {
+          setHoverReadout(pt);
+          healthFilter.preset = "day";
+          healthFilter.selectedDate = pt.date;
+          healthFilter.initialized = true;
+          renderGoogleHealthView();
+        });
+        svg.appendChild(rect);
+      });
+    } else {
+      // Smooth Line + Soft Area Fill + Interactive Dots
+      const coords = series.map((pt, idx) => ({ x: xCenter(idx), y: yFor(pt.value), pt }));
+      if (coords.length >= 2) {
+        const lineD = coords.map((c, i) => `${i === 0 ? "M" : "L"} ${c.x.toFixed(1)} ${c.y.toFixed(1)}`).join(" ");
+        const baseY = (padT + plotH).toFixed(1);
+        const areaD = `${lineD} L ${coords[coords.length - 1].x.toFixed(1)} ${baseY} L ${coords[0].x.toFixed(1)} ${baseY} Z`;
+        svg.appendChild(svgEl("path", { d: areaD, fill: cfg.color, class: "hc-area-path" }));
+        svg.appendChild(svgEl("path", { d: lineD, stroke: cfg.color, class: "hc-line-path" }));
+      }
+      coords.forEach(({ x, y, pt }) => {
+        const isSelected = win.isSingleDay && pt.date === win.startDate;
+        const dot = svgEl("circle", {
+          cx: x.toFixed(1),
+          cy: y.toFixed(1),
+          r: isSelected ? "6.5" : n > 18 ? "4" : "5",
+          fill: isSelected ? "var(--volt)" : cfg.color,
+          class: "hc-point-dot",
+          tabindex: "0"
+        });
+        const tip = svgEl("title");
+        tip.textContent = `${formatReadableDate(pt.date)}: ${cfg.formatVal(pt.value)}`;
+        dot.appendChild(tip);
+
+        dot.addEventListener("mouseenter", () => setHoverReadout(pt));
+        dot.addEventListener("focus", () => setHoverReadout(pt));
+        dot.addEventListener("click", () => {
+          setHoverReadout(pt);
+          healthFilter.preset = "day";
+          healthFilter.selectedDate = pt.date;
+          healthFilter.initialized = true;
+          renderGoogleHealthView();
+        });
+        svg.appendChild(dot);
+      });
+    }
+
+    // X-axis date labels (auto-thinned to max ~8 labels so they stay crisp)
+    const maxLabels = 8;
+    const step = Math.max(1, Math.ceil(n / maxLabels));
+    series.forEach((pt, idx) => {
+      if (idx % step !== 0 && idx !== n - 1) return;
+      if (idx !== n - 1 && n - 1 - idx < step * 0.5) return;
+      const lbl = svgEl("text", {
+        x: xCenter(idx).toFixed(1),
+        y: H - 10,
+        "text-anchor": "middle",
+        class: "hc-axis-label"
+      });
+      lbl.textContent = formatShortAxisDate(pt.date);
+      svg.appendChild(lbl);
+    });
+
+    canvasEl.appendChild(svg);
+  }
+
+  function renderSleepStagesVisual(barEl, legendEl, deep, rem, light, awake, total, isAvg) {
+    barEl.replaceChildren();
+    legendEl.replaceChildren();
+    const suffix = isAvg ? "/n" : "";
+    [
+      { key: "deep", label: "Deep", mins: deep },
+      { key: "rem", label: "REM", mins: rem },
+      { key: "light", label: "Light", mins: light },
+      { key: "awake", label: "Awake", mins: awake }
+    ].forEach((stg) => {
+      if (stg.mins > 0) {
+        const seg = document.createElement("div");
+        seg.className = `sleep-seg sleep-seg-${stg.key}`;
+        seg.style.width = `${(stg.mins / total) * 100}%`;
+        seg.title = `${stg.label}: ${formatSleepMin(stg.mins)}${suffix}`;
+        barEl.appendChild(seg);
+      }
+      const leg = document.createElement("span");
+      leg.className = "sleep-legend-pill";
+      const dot = document.createElement("span");
+      dot.className = `sleep-dot sleep-dot-${stg.key}`;
+      const txt = document.createElement("span");
+      txt.textContent = `${stg.label} ${formatSleepMin(stg.mins)}${suffix} (${Math.round((stg.mins / total) * 100)}%)`;
+      leg.appendChild(dot);
+      leg.appendChild(txt);
+      legendEl.appendChild(leg);
+    });
+  }
+
+  function setupGoogleHealthHandlers() {
+    const clearBtn = document.getElementById("btn-clear-ghealth");
+    if (clearBtn) {
+      clearBtn.addEventListener("click", () => disconnectGoogleHealth(true));
+    }
+
+    // Preset Pills: Day, 7D Rollup, 14D, 30D, 7-Wk Block, Custom
+    document.querySelectorAll("#ghealth-preset-pills .health-preset-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const preset = btn.getAttribute("data-preset") || "day";
+        applyHealthPreset(preset);
+      });
+    });
+
+    // Single-Day Stepper Controls
+    const prevBtn = document.getElementById("btn-ghealth-prev-day");
+    const nextBtn = document.getElementById("btn-ghealth-next-day");
+    const latestBtn = document.getElementById("btn-ghealth-latest-day");
+    const dayPicker = document.getElementById("ghealth-day-picker");
+
+    if (prevBtn) {
+      prevBtn.addEventListener("click", () => {
+        ensureHealthFilterInitialized();
+        healthFilter.preset = "day";
+        healthFilter.selectedDate = shiftIsoDate(healthFilter.selectedDate, -1);
+        healthFilter.initialized = true;
+        renderGoogleHealthView();
+      });
+    }
+    if (nextBtn) {
+      nextBtn.addEventListener("click", () => {
+        ensureHealthFilterInitialized();
+        healthFilter.preset = "day";
+        healthFilter.selectedDate = shiftIsoDate(healthFilter.selectedDate, 1);
+        healthFilter.initialized = true;
+        renderGoogleHealthView();
+      });
+    }
+    if (latestBtn) {
+      latestBtn.addEventListener("click", () => {
+        healthFilter.preset = "day";
+        healthFilter.selectedDate = getLatestSyncedHealthDate();
+        healthFilter.initialized = true;
+        renderGoogleHealthView();
+      });
+    }
+    if (dayPicker) {
+      dayPicker.addEventListener("change", () => {
+        if (dayPicker.value) {
+          healthFilter.preset = "day";
+          healthFilter.selectedDate = dayPicker.value;
+          healthFilter.initialized = true;
+          renderGoogleHealthView();
+        }
+      });
+    }
+
+    // Custom Date Range Controls
+    const rangeStart = document.getElementById("ghealth-range-start");
+    const rangeEnd = document.getElementById("ghealth-range-end");
+    const syncRangeBtn = document.getElementById("btn-ghealth-sync-range");
+
+    if (rangeStart) {
+      rangeStart.addEventListener("change", () => {
+        if (rangeStart.value) {
+          healthFilter.preset = "custom";
+          healthFilter.startDate = rangeStart.value;
+          if (healthFilter.endDate && healthFilter.endDate < rangeStart.value) {
+            healthFilter.endDate = rangeStart.value;
+          }
+          healthFilter.initialized = true;
+          renderGoogleHealthView();
+        }
+      });
+    }
+    if (rangeEnd) {
+      rangeEnd.addEventListener("change", () => {
+        if (rangeEnd.value) {
+          healthFilter.preset = "custom";
+          healthFilter.endDate = rangeEnd.value;
+          if (healthFilter.startDate && healthFilter.startDate > rangeEnd.value) {
+            healthFilter.startDate = rangeEnd.value;
+          }
+          healthFilter.initialized = true;
+          renderGoogleHealthView();
+        }
+      });
+    }
+    if (syncRangeBtn) {
+      syncRangeBtn.addEventListener("click", () => {
+        const win = getActiveHealthWindow();
+        triggerGoogleHealthSync(win.startDate, win.endDate);
+      });
+    }
+
+    // Clickable Fitbit Metric Tiles -> Toggle Interactive Chart Panel
+    const openMetricChart = (metricKey) => {
+      const cfg = getHealthChartConfig(metricKey);
+      if (!cfg) return;
+      if (healthChartState.activeMetric === metricKey) {
+        healthChartState.activeMetric = null;
+      } else {
+        healthChartState.activeMetric = metricKey;
+        healthChartState.chartType = cfg.defaultType || "bar";
+      }
+      renderGoogleHealthView();
+      if (healthChartState.activeMetric) {
+        const chartCard = document.getElementById("ghealth-chart-card");
+        if (chartCard) {
+          chartCard.scrollIntoView({ behavior: "smooth", block: "nearest" });
+        }
+      }
+    };
+
+    document.querySelectorAll(".health-metric-clickable").forEach((tile) => {
+      const metricKey = tile.getAttribute("data-metric");
+      if (!metricKey) return;
+      tile.addEventListener("click", () => openMetricChart(metricKey));
+      tile.addEventListener("keydown", (ev) => {
+        if (ev.key === "Enter" || ev.key === " ") {
+          ev.preventDefault();
+          openMetricChart(metricKey);
+        }
+      });
+    });
+
+    document.querySelectorAll(".health-chart-type-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const t = btn.getAttribute("data-chart-type");
+        if (t === "bar" || t === "line") {
+          healthChartState.chartType = t;
+          renderGoogleHealthView();
+        }
+      });
+    });
+
+    const closeChartBtn = document.getElementById("btn-close-health-chart");
+    if (closeChartBtn) {
+      closeChartBtn.addEventListener("click", () => {
+        healthChartState.activeMetric = null;
+        renderGoogleHealthView();
+      });
+    }
+
+    const params = new URLSearchParams(window.location.search);
+    const ghStatus = params.get("ghealth");
+    if (ghStatus) {
+      window.history.replaceState({}, document.title, window.location.pathname);
+      switchPage("view-health");
+      if (ghStatus === "connected") {
+        showToast("Fitbit / Google Health connected & synced!");
+      } else if (ghStatus === "denied") {
+        showToast("Google Health authorization was cancelled");
+      } else if (ghStatus === "not_configured") {
+        showToast("Set GOOGLE_HEALTH_CLIENT_ID & SECRET first");
+      } else {
+        showToast("Google Health connection failed — check redirect URI & test user");
+      }
+    }
+  }
+
   function renderAll() {
     renderProgressAndSidebar();
     renderWeekPills();
@@ -2139,6 +3807,7 @@
     renderVolumeChart();
     renderScheduleView();
     renderStravaView();
+    renderGoogleHealthView();
     renderReferenceViews();
   }
 
@@ -2181,9 +3850,11 @@
     setupGymModeSwitch();
     setupBackupHandlers();
     setupStravaHandlers();
+    setupGoogleHealthHandlers();
     renderAll();
     syncWithServer();
     fetchStravaStatus();
+    fetchGoogleHealthStatus();
 
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState === "visible") syncWithServer();

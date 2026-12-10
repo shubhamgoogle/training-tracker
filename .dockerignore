@@ -4,4 +4,6 @@ __pycache__/
 data/
 storage/
 .git/
+env.py
+.env
 .DS_Store

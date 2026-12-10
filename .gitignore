@@ -5,4 +5,6 @@ data/
 storage/
 *.db
 .session_secret
+env.py
+.env
 .DS_Store

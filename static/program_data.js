@@ -1,25 +1,26 @@
 /**
  * Target Half Marathon — 7-Week Structured Training Plan
+ * Tailored for: 32yo | 90 kg | 5'11" | Experienced Lifter | Sub-3:30 Cut-Off Target
  * 21.1 km Race Day • Sunday, 24 January 2027 (Dec 7, 2026 – Jan 24, 2027)
- * Mon: Gym A | Tue: Easy Run | Wed: Gym B | Thu: Easy Run | Fri: Rest | Sat: Gym C | Sun: Long Run
+ * Mon: Heavy Upper + Core | Tue: Easy Run | Wed: Heavy Lower | Thu: Easy Run (+ Hills) | Fri: Rest | Sat: Mobility (+ Opt Light Upper) | Sun: Long Run
  */
 
 window.PROGRAM_DATA = (function () {
   const META = {
     title: "Target Half Marathon",
-    shortTitle: "Target HM",
-    subtitle: "7-Week Plan • Dec 7 – Jan 24 • 3 Runs • 3 Gym • 1 Rest",
+    shortTitle: "HM",
+    subtitle: "7-Week Plan • Dec 7 – Jan 24 • 3 Runs • 2 Heavy Gym + 1 Mobility • 1 Rest",
     raceDate: "2027-01-24",
     startDate: "2026-12-07",
     totalWeeks: 7,
     objective:
-      "Build steadily and safely over 7 structured weeks (Dec 7 – Jan 24) to finish your 21.1 km Half Marathon strong and injury-free. Combines three conversational runs per week with three smartly spaced gym sessions—keeping legs fresh for Sunday's long run and peaking at 16 km before a disciplined Race Week taper.",
+      "Build steadily over 7 structured weeks (Dec 7 – Jan 24) to finish your 21.1 km Half Marathon comfortably under the 3:30 cut-off (target 3:10–3:20) while preserving muscle mass and losing 2.5–3.5 kg of fat. Combines three weekly runs  with an Upper/Lower + Mobility gym split.",
     whyStructure:
-      "Every session is placed to protect your legs for Sunday's long run: Gym A (upper body & core) sits on Monday right after the long run; Gym B (your only real leg day) lands on Wednesday—four full days before the long run; Friday is a dedicated rest day; and Saturday's Gym C stays light (band/bodyweight & mobility, zero heavy legs) before Sunday's long distance build.",
+      "Every session protects your legs for Sunday's long run: Heavy Upper & Core (Mon) sits right after Sunday's long run; Heavy Runner-Specific Lower (Wed) lands 4 full days before Sunday; Thursday includes rolling hills/incline prep; Friday is full rest; and Saturday is Hip/Ankle Mobility (+ optional light upper pump, zero leg load).",
     strengthPrinciple:
-      "Three balanced gym sessions support your running without piling on leg fatigue: Upper Body & Core (Mon), Controlled Leg Strength stopping 2 reps short of failure (Wed), and Light Full-Body & Hip/Ankle Mobility (Sat). Volume dials down to 2 sets in Week 4 and half volume in Week 7 (skipping Gym C before Race Day).",
+      "Designed for an experienced lifter: 2 heavy sessions (Upper Mon, Lower Wed) maintain muscle mass during a mild calorie deficit, while Saturday focuses on mobility. Stop 2 reps short of failure (2 RIR) on all heavy sets—never go to 0 RIR on legs. Week 4 drops to 2 sets (keep weights heavy); Week 7 tapers to light Upper Monday, mobility-only Wednesday, and full rest Saturday.",
     strengthEffort:
-      "Stop 2 reps short of failure on Gym B (legs). If you are sore for more than 48 hours after leg day, drop to 2 sets. During Week 4 recovery, keep all gym sessions to 2 sets; during Week 7 taper, cut Gym A & B to half volume with no new exercises and skip Gym C."
+      "Keep weights challenging at 2 Reps in Reserve (2 RIR) to preserve muscle. If sore >48 hours after Wednesday legs, drop Gym B to 2 sets. Nutrition: mild 300–400 kcal deficit Mon–Fri with 160–180 g protein/day; maintenance calories + extra carbs Sat–Sun to fuel long runs."
   };
 
   // Weekly Schedule Overview (Mon – Sun)
@@ -27,33 +28,33 @@ window.PROGRAM_DATA = (function () {
     {
       day: "Monday",
       short: "Mon",
-      training: "Gym A — Upper Body & Core",
-      time: "~45 min",
-      purpose: "3 sets × 8–12. Day after your long run, so keep it light on the legs.",
+      training: "Gym A — Heavy Upper Body & Core",
+      time: "~50 min",
+      purpose: "3–4 sets × 6–10 reps @ 2 RIR. Heavy compound upper-body lifts to preserve muscle + core stability. Zero leg fatigue.",
       type: "gym-a"
     },
     {
       day: "Tuesday",
       short: "Tue",
       training: "Run (Easy)",
-      time: "30–55 min",
-      purpose: "Conversational pace (~8:45–9:30/km) where you can speak in full sentences. Slow down on hills.",
+      time: "35–55 min",
+      purpose: "Conversational pace (~8:45–9:30/km) where you can speak in full sentences. Focus on relaxed cadence.",
       type: "run"
     },
     {
       day: "Wednesday",
       short: "Wed",
-      training: "Gym B — Legs",
-      time: "~45 min",
-      purpose: "3 sets × 8–10, controlled, stopping 2 reps short of failure. Your only real leg day—4 days before the long run.",
+      training: "Gym B — Heavy Lower (Runner-Specific)",
+      time: "~50 min",
+      purpose: "3 sets × 8–10 reps @ 2 RIR. Squat/Leg Press, RDL, Split Squat, Glutes, Straight + Bent-Knee Calves. 4 full days before Sunday.",
       type: "gym-b"
     },
     {
       day: "Thursday",
       short: "Thu",
-      training: "Run (Easy)",
-      time: "30–55 min",
-      purpose: "Conversational easy pace (~8:45–9:30/km). Week 7 switches to 3 km + 4 strides to stay sharp.",
+      training: "Run (Easy + Hills)",
+      time: "35–55 min",
+      purpose: "Easy pace (~8:45–9:30/km) on rolling hills or 2–3% treadmill incline to prep for Hyderabad flyovers. Wk 7: 3 km + 4 strides.",
       type: "run"
     },
     {
@@ -61,23 +62,23 @@ window.PROGRAM_DATA = (function () {
       short: "Fri",
       training: "Rest",
       time: "Rest Day",
-      purpose: "Full recovery day. Prioritize sleep, hydration, and nutrition with 6 training days a week.",
+      purpose: "Full recovery day. Prioritize 7.5+ hrs sleep, hydration, and 160–180 g protein.",
       type: "rest"
     },
     {
       day: "Saturday",
       short: "Sat",
-      training: "Gym C — Light Full Body & Mobility",
+      training: "Gym C — Mobility (+ Opt. Light Upper)",
       time: "30–40 min",
-      purpose: "Band/bodyweight full-body work, core, hip & ankle mobility. No heavy legs before Sunday! (Skip in Week 7: rest or 15-min walk.)",
+      purpose: "15–20 min hip/ankle mobility + core. Optional 15–20 min light arms/shoulders/back (3–4 RIR, zero legs). Eat carbs for Sunday! (Skip in Wk 7.)",
       type: "gym-c"
     },
     {
       day: "Sunday",
       short: "Sun",
       training: "Long Run (Race: 21.1 km in Wk 7)",
-      time: "75–165+ min",
-      purpose: "30–60 sec/km slower than easy pace (~9:15–10:30/km). Take a 1-min walk break every 2–3 km if needed. Practise fuelling from Week 5.",
+      time: "75–195+ min",
+      purpose: "Target 9:00–9:30/km (including 1-min walk breaks every 2–3 km) to stay comfortably ahead of the 3:30 cut-off (9:55/km). Fuel every 5 km from Wk 5.",
       type: "long"
     }
   ];
@@ -85,119 +86,127 @@ window.PROGRAM_DATA = (function () {
   // Running Pace & Fuelling Guide
   const PACE_GUIDE = [
     {
-      type: "Easy Runs (Tue & Thu)",
+      type: "Easy Runs (Tue)",
       pace: "8:45 – 9:30 /km",
       tag: "Full Sentences",
-      rule: "A conversational pace where you can speak in full sentences without gasping. Slow down whenever the route is hilly."
+      rule: "Conversational aerobic pace where you can speak in full sentences without gasping."
+    },
+    {
+      type: "Hill Prep Runs (Thu, Wks 1–6)",
+      pace: "8:45 – 9:30 /km",
+      tag: "2–3% Incline / Hills",
+      rule: "Run on rolling hills or a 2–3% treadmill incline to build strength for Hyderabad's flyovers. Keep effort easy—slow down on steep climbs."
     },
     {
       type: "Long Runs (Sun, Wks 1–6)",
-      pace: "9:15 – 10:30 /km",
-      tag: "30–60s Slower",
-      rule: "Run 30 to 60 seconds per km slower than your easy pace. Take a 1-minute walk break every 2 to 3 km whenever needed."
+      pace: "9:00 – 9:30 /km",
+      tag: "Sub-3:30 Buffer",
+      rule: "Maintain 9:00–9:30/km overall average including 1-minute walk breaks every 2–3 km. Keeps you safely ahead of the 9:55/km cut-off pace."
     },
     {
       type: "Fuelling Practice (From Week 5)",
       pace: "Every 5 km",
-      tag: "Gel or Banana",
-      rule: "Starting in Week 5 (14 km) and Week 6 (16 km), practise taking a gel or banana every 5 km so your stomach is race-tested."
+      tag: "Gel / Banana + Salt",
+      rule: "Starting in Week 5 (14 km) and Week 6 (16 km), take a gel or banana + water/electrolytes every 5 km so your stomach is race-tested."
     },
     {
       type: "Taper Strides (Week 7 Thu)",
       pace: "4 Smooth Strides",
       tag: "Crisp & Relaxed",
-      rule: "After your 3 km easy run on Thursday of Race Week, run 4 relaxed accelerations with full walk recovery between each."
+      rule: "After your 3 km easy run on Thursday of Race Week, run 4 relaxed 15–20s accelerations with full walk recovery between each."
     },
     {
-      type: "Race Day — Half Marathon",
-      pace: "21.1 km • Jan 24",
-      tag: "Stay Patient",
-      rule: "Start at a calm, controlled pace, take 1-min walk breaks at aid stations if helpful, and fuel every 5 km just like you practised."
+      type: "Race Day — Hyderabad HM",
+      pace: "21.1 km • Target 3:10–3:20",
+      tag: "3:30 Cut-Off",
+      rule: "Start calm (~9:15/km), take 1-min walk breaks at aid stations, fuel every 5 km (5, 10, 15 km), and stay steady over the flyovers."
     }
   ];
 
   // Coaching Adjustments & Safety Rules
   const ADJUSTMENTS = [
     {
-      title: "Week 4 (Easier Week)",
+      title: "Week 4 (Deload Week)",
       tag: "Deload • 17 km",
       severity: "info",
-      rule: "The volume drops on purpose (3.5 / 3.5 / 10 km). Use it to absorb Weeks 1–3 and recover, and keep all gym sessions to 2 sets."
+      rule: "Running drops to 17 km (3.5 / 3.5 / 10 km). Keep gym weights heavy to retain muscle, but drop working sets from 3–4 down to 2 sets."
     },
     {
       title: "Week 7 (Taper & Race Week)",
       tag: "Fresh Legs",
       severity: "accent",
-      rule: "Gym A and Gym B stay light with half the volume and no new exercises. Skip Gym C on Saturday—take full rest or an easy 15-minute walk so your legs are 100% fresh for Sunday's 21.1 km."
+      rule: "Monday Gym A is light (2 sets @ 3–4 RIR). Skip heavy Wednesday legs completely (light mobility only). Skip Saturday Gym C (rest or 15-min walk)."
     },
     {
-      title: "Pain or Exhaustion",
-      tag: "Safety First",
-      severity: "warn",
-      rule: "If you feel pain or are exhausted, repeat the week instead of pushing on. Sharp or one-sided pain means stop immediately and rest."
-    },
-    {
-      title: "Missed a Run?",
-      tag: "Never Double Up",
-      severity: "info",
-      rule: "If you miss a run, don't double up or try to make up the kilometres. Simply move on to the next scheduled session."
-    },
-    {
-      title: "Sleep, Food & 48-Hr Soreness",
-      tag: "6 Training Days",
+      title: "Fat Loss & Carb Cycling",
+      tag: "90 kg • High Protein",
       severity: "success",
-      rule: "Sleep and food matter much more with six training days a week. If you're sore for more than 48 hours after Wednesday's leg day, drop Gym B to 2 sets."
+      rule: "Mon–Fri: mild 300–400 kcal deficit with 160–180 g protein/day. Sat–Sun: eat at maintenance with extra carbs to fuel Sunday's long run."
+    },
+    {
+      title: "Never Go to Failure on Legs",
+      tag: "2 RIR Rule",
+      severity: "warn",
+      rule: "Pushing squats or RDLs to 0 RIR causes 48–72 hr soreness that ruins Thursday's run and lingers into Sunday. Stop 2 reps short; drop to 2 sets if sore >48 hrs."
+    },
+    {
+      title: "Missed a Run or Pain?",
+      tag: "Safety First",
+      severity: "info",
+      rule: "Never double up missed runs—just move to the next session. Sharp or one-sided joint/shin pain means stop immediately and rest."
     }
   ];
 
-  // Detailed 3-Day Gym Templates (Gym A, Gym B, Gym C)
+  // Detailed 3-Day Gym Templates (Upgraded for Experienced Lifter)
   const STRENGTH_TEMPLATES = {
     gymA: {
       code: "Gym A",
-      title: "Monday — Gym A: Upper Body & Core",
-      duration: "~45 min",
-      volumeStandard: "3 sets × 8–12",
-      volumeCutback: "2 sets × 8–12 (Week 4)",
-      volumeTaper: "1–2 light sets (½ volume, Week 7)",
-      subtitle: "Day after your long run—keep it light on the legs.",
+      title: "Monday — Gym A: Heavy Upper Body & Core",
+      duration: "~50 min",
+      volumeStandard: "3–4 sets × 6–10 (2 RIR)",
+      volumeCutback: "2 sets × 6–10 (Keep Heavy, Wk 4)",
+      volumeTaper: "2 light sets × 8 (3–4 RIR, Wk 7)",
+      subtitle: "Day after your long run—heavy upper-body tension to preserve muscle in a deficit, zero leg load.",
       exercises: [
-        { key: "pushups_bench", name: "Push-ups or Bench Press", std: "3 × 8–12", cut: "2 × 8–12", taper: "1–2 × 8 (light)", category: "Upper Push" },
-        { key: "rows_lat", name: "Rows or Lat Pulldown", std: "3 × 8–12", cut: "2 × 8–12", taper: "1–2 × 8 (light)", category: "Upper Pull" },
-        { key: "shoulder_press", name: "Shoulder Press", std: "3 × 8–12", cut: "2 × 8–12", taper: "1–2 × 8 (light)", category: "Shoulders" },
-        { key: "plank", name: "Plank", std: "3 sets (30–45s)", cut: "2 sets (30–45s)", taper: "1–2 light sets", category: "Core" },
-        { key: "dead_bug", name: "Dead Bug", std: "3 × 8–12/side", cut: "2 × 8–12/side", taper: "1–2 × 8/side (light)", category: "Core" },
-        { key: "side_plank", name: "Side Plank", std: "3 sets/side", cut: "2 sets/side", taper: "1–2 light sets/side", category: "Core" }
+        { key: "bench_press", name: "Barbell or Dumbbell Bench Press", std: "4 × 6–10 (2 RIR)", cut: "2 × 6–10 (heavy)", taper: "2 × 8 (light, 3–4 RIR)", category: "Horizontal Push" },
+        { key: "heavy_rows", name: "Barbell, Dumbbell, or Cable Rows", std: "4 × 8–10 (2 RIR)", cut: "2 × 8–10 (heavy)", taper: "2 × 8 (light, 3–4 RIR)", category: "Horizontal Pull" },
+        { key: "overhead_press", name: "Overhead Shoulder Press (BB/DB)", std: "3 × 8–10 (2 RIR)", cut: "2 × 8–10 (heavy)", taper: "2 × 8 (light, 3–4 RIR)", category: "Vertical Push" },
+        { key: "lat_pulldown", name: "Lat Pulldown or Pull-ups", std: "3 × 8–10 (2 RIR)", cut: "2 × 8–10 (heavy)", taper: "2 × 8 (light, 3–4 RIR)", category: "Vertical Pull" },
+        { key: "face_pulls", name: "Face Pulls or Rear Delt Flyes", std: "3 × 12–15 (2 RIR)", cut: "2 × 12–15", taper: "2 × 12 (light)", category: "Posture & Shoulders" },
+        { key: "plank_core", name: "Weighted Plank or Ab Wheel", std: "3 sets (40–60s / 10–12)", cut: "2 sets", taper: "2 light sets", category: "Core" },
+        { key: "dead_bug", name: "Dead Bug or Hanging Leg Raises", std: "3 × 10–12", cut: "2 × 10–12", taper: "2 light sets", category: "Core" }
       ]
     },
     gymB: {
       code: "Gym B",
-      title: "Wednesday — Gym B: Legs",
-      duration: "~45 min",
+      title: "Wednesday — Gym B: Heavy Lower (Runner-Specific)",
+      duration: "~50 min",
       volumeStandard: "3 sets × 8–10 (2 RIR)",
-      volumeCutback: "2 sets × 8–10 (Week 4)",
-      volumeTaper: "1–2 light sets (½ volume, Week 7)",
-      subtitle: "Controlled, stopping 2 reps short of failure. Your only real leg day—4 days before the long run. Drop to 2 sets if sore >48 hrs.",
+      volumeCutback: "2 sets × 8–10 (Keep Heavy, Wk 4)",
+      volumeTaper: "SKIP Heavy Legs — Light Mobility Only (Wk 7)",
+      subtitle: "Your only heavy leg day—4 full days before Sunday. Stop 2 reps short of failure. Drop to 2 sets if sore >48 hrs.",
       exercises: [
-        { key: "goblet_squat", name: "Goblet Squat", std: "3 × 8–10 (2 RIR)", cut: "2 × 8–10 (2 RIR)", taper: "1–2 × 8 (light)", category: "Quads & Glutes" },
-        { key: "rdl", name: "Romanian Deadlift", std: "3 × 8–10 (2 RIR)", cut: "2 × 8–10 (2 RIR)", taper: "1–2 × 8 (light)", category: "Hamstrings" },
-        { key: "split_squat", name: "Split Squat or Step-up", std: "3 × 8–10/leg", cut: "2 × 8–10/leg", taper: "1–2 × 6–8/leg (light)", category: "Single-Leg" },
-        { key: "glute_bridge", name: "Glute Bridge", std: "3 × 8–10 (controlled)", cut: "2 × 8–10 (controlled)", taper: "1–2 × 8 (light)", category: "Glutes" },
-        { key: "calf_raises", name: "Calf Raises", std: "3 × 8–10 (controlled)", cut: "2 × 8–10 (controlled)", taper: "1–2 × 8 (light)", category: "Calves" }
+        { key: "squat_press", name: "Barbell/Hack Squat or Leg Press", std: "3 × 8–10 (2 RIR)", cut: "2 × 8–10 (heavy)", taper: "Skip (Mobility Only)", category: "Quads & Glutes" },
+        { key: "rdl", name: "Romanian Deadlift (BB or DB)", std: "3 × 8–10 (2 RIR)", cut: "2 × 8–10 (heavy)", taper: "Skip (Mobility Only)", category: "Hamstrings" },
+        { key: "split_squat", name: "Bulgarian Split Squat or Weighted Step-up", std: "3 × 8–10/leg (2 RIR)", cut: "2 × 8–10/leg", taper: "Skip (Mobility Only)", category: "Single-Leg Stability" },
+        { key: "hip_thrust", name: "Hip Thrust or Weighted Glute Bridge", std: "3 × 10–12 (2 RIR)", cut: "2 × 10–12", taper: "Skip (Mobility Only)", category: "Glutes" },
+        { key: "calf_straight", name: "Standing Straight-Leg Calf Raises", std: "3 × 10–12 (controlled)", cut: "2 × 10–12", taper: "Skip (Light Stretch)", category: "Calves (Gastroc)" },
+        { key: "calf_seated", name: "Seated Bent-Knee Calf Raises", std: "3 × 12–15 (controlled)", cut: "2 × 12–15", taper: "Skip (Light Stretch)", category: "Calves (Soleus / Achilles)" }
       ]
     },
     gymC: {
       code: "Gym C",
-      title: "Saturday — Gym C: Light Full Body & Mobility",
+      title: "Saturday — Gym C: Mobility (+ Optional Light Upper)",
       duration: "30–40 min",
-      volumeStandard: "Light band / bodyweight",
-      volumeCutback: "2 light sets (Week 4)",
+      volumeStandard: "Mobility + Optional Light Upper (3–4 RIR)",
+      volumeCutback: "Mobility Only (20–25 min, Wk 4)",
       volumeTaper: "Skipped in Week 7 (Rest or 15-min walk)",
-      subtitle: "No heavy legs because you run long the next morning. Skip completely in Week 7.",
+      subtitle: "Zero leg fatigue before Sunday's long run! Prioritize hip/ankle mobility; optional light upper pump only if feeling fresh.",
       exercises: [
-        { key: "light_fullbody", name: "Light Full-Body Circuit (Band or Bodyweight)", std: "3 light sets", cut: "2 light sets", taper: "", category: "Full Body" },
-        { key: "core_light", name: "Core Stability Work", std: "3 light sets", cut: "2 light sets", taper: "", category: "Core" },
-        { key: "hip_mobility", name: "Hip Mobility Flow", std: "8–10 min gentle flow", cut: "8–10 min gentle flow", taper: "", category: "Hip Mobility" },
-        { key: "ankle_mobility", name: "Ankle Mobility & Lower-Leg Prep", std: "6–8 min gentle flow", cut: "6–8 min gentle flow", taper: "", category: "Ankle Mobility" }
+        { key: "hip_mobility", name: "Hip Mobility Flow (90/90s, World's Greatest Stretch)", std: "10 min gentle flow", cut: "10 min gentle flow", taper: "", category: "Hip Mobility" },
+        { key: "ankle_mobility", name: "Ankle Mobility & Tibialis/Calf Prep", std: "8–10 min gentle flow", cut: "8–10 min gentle flow", taper: "", category: "Ankle Mobility" },
+        { key: "core_light", name: "Side Plank & Pallof Press", std: "3 light sets/side", cut: "2 light sets/side", taper: "", category: "Core Stability" },
+        { key: "opt_upper_pump", name: "Optional: Light Arms / Lateral Raises / Band Pull-Aparts", std: "2–3 × 12–15 (3–4 RIR, zero legs)", cut: "Optional / Skip", taper: "", category: "Optional Upper Pump" }
       ]
     }
   };
@@ -205,38 +214,38 @@ window.PROGRAM_DATA = (function () {
   // 7-Week Phase Periodization
   const PHASES = [
     {
-      period: "Weeks 1–3 • Steady Base Build",
+      period: "Weeks 1–3 • Steady Base & Hill Prep",
       weeks: [1, 2, 3],
-      gym: "3 sets (A, B, C)",
-      goal: "Establish your 6-day rhythm, keep all runs conversational (8:45–9:30/km), and build Sunday's long run 8 → 10 → 12 km."
+      gym: "Heavy Upper (Mon) • Heavy Lower (Wed) • Mobility (Sat)",
+      goal: "Lock in your 6-day rhythm, add Thursday hill prep for Hyderabad flyovers, and build Sunday's long run 8 → 10 → 12 km at 9:00–9:30/km."
     },
     {
-      period: "Week 4 • Easier Recovery Week",
+      period: "Week 4 • Deload & Recovery Week",
       weeks: [4],
-      gym: "2 sets (A, B, C)",
-      goal: "Volume drops on purpose to 17 km. Use this week to absorb training and recover—keep all gym sessions to 2 sets."
+      gym: "2 sets (Keep Weights Heavy)",
+      goal: "Running drops to 17 km and gym drops to 2 sets so fatigue clears while muscle retention stays high."
     },
     {
-      period: "Week 5 • Endurance + Fuelling",
+      period: "Week 5 • Endurance + Fuelling Test",
       weeks: [5],
-      gym: "3 sets (A, B, C)",
-      goal: "Step up to 24 km total with a 14 km long run. Start practising fuelling (a gel or banana every 5 km) on Sunday!"
+      gym: "Full Upper / Lower + Mobility",
+      goal: "Step up to 24 km total with a 14 km long run. Start practising race fuelling (gel or banana + electrolytes every 5 km) on Sunday!"
     },
     {
       period: "Week 6 • Peak Volume Week",
       weeks: [6],
-      gym: "3 sets (A, B, C)",
-      goal: "Biggest week of the block (27 km total, 16 km peak long run). Rehearse race-day fuelling every 5 km and prioritise sleep."
+      gym: "Full Upper / Lower + Mobility",
+      goal: "Biggest week of the block (27 km total, 16 km peak long run). Rehearse race-day pace (9:00–9:30/km) and fuelling every 5 km."
     },
     {
       period: "Week 7 • Taper & Race Day (Jan 24)",
       weeks: [7],
-      gym: "½ vol A/B • Skip C",
-      goal: "Keep Gym A & B light at half volume (no new exercises), skip Gym C for rest or a 15-min walk Saturday, and crush 21.1 km Sunday!"
+      gym: "Light Upper Mon • Skip Heavy Legs Wed • Rest Sat",
+      goal: "Keep legs 100% fresh—light Upper Monday, mobility-only Wednesday, 3 km + 4 strides Thursday, and crush 21.1 km under 3:30 on Sunday!"
     }
   ];
 
-  // Raw 7-Week Schedule Table (Exact Data from User)
+  // Raw 7-Week Schedule Table
   const RAW_WEEKS = [
     {
       week: 1,
@@ -246,7 +255,7 @@ window.PROGRAM_DATA = (function () {
       startDate: "2026-12-07",
       tueKm: 4,
       thuKm: 4,
-      thuLabel: "4 km Easy",
+      thuLabel: "4 km Easy + Hills",
       thuStrides: false,
       sunKm: 8,
       sunLabel: "8 km Long Run",
@@ -255,7 +264,7 @@ window.PROGRAM_DATA = (function () {
       gymMode: "standard",
       fuelPractice: false,
       sunDetail:
-        "Run 30–60 sec/km slower than easy pace (~9:15–10:30/km). Take a 1-minute walk break every 2–3 km if needed."
+        "Target 9:00–9:30/km overall average (including 1-min walk breaks every 2–3 km). Build rhythm safely."
     },
     {
       week: 2,
@@ -265,7 +274,7 @@ window.PROGRAM_DATA = (function () {
       startDate: "2026-12-14",
       tueKm: 4,
       thuKm: 4,
-      thuLabel: "4 km Easy",
+      thuLabel: "4 km Easy + Hills",
       thuStrides: false,
       sunKm: 10,
       sunLabel: "10 km Long Run",
@@ -274,7 +283,7 @@ window.PROGRAM_DATA = (function () {
       gymMode: "standard",
       fuelPractice: false,
       sunDetail:
-        "Double-digit long run! Stay 30–60 sec/km slower than easy pace (~9:15–10:30/km) with a 1-min walk break every 2–3 km if needed."
+        "Double-digit long run! Hold 9:00–9:30/km average with 1-min walk breaks every 2–3 km. Hydrate well."
     },
     {
       week: 3,
@@ -284,7 +293,7 @@ window.PROGRAM_DATA = (function () {
       startDate: "2026-12-21",
       tueKm: 4.5,
       thuKm: 4.5,
-      thuLabel: "4.5 km Easy",
+      thuLabel: "4.5 km Easy + Hills",
       thuStrides: false,
       sunKm: 12,
       sunLabel: "12 km Long Run",
@@ -293,12 +302,12 @@ window.PROGRAM_DATA = (function () {
       gymMode: "standard",
       fuelPractice: false,
       sunDetail:
-        "12 km endurance milestone (~9:15–10:30/km). Stay relaxed, hydrate well, and take 1-min walk breaks every 2–3 km as needed."
+        "12 km endurance milestone (~9:00–9:30/km). Stay relaxed on inclines and keep 1-min walk breaks every 2–3 km."
     },
     {
       week: 4,
-      badge: "Easier",
-      tag: "Easier",
+      badge: "Deload",
+      tag: "Deload",
       dates: "Dec 28 – Jan 3",
       startDate: "2026-12-28",
       tueKm: 3.5,
@@ -308,11 +317,11 @@ window.PROGRAM_DATA = (function () {
       sunKm: 10,
       sunLabel: "10 km Long Run",
       runKm: 17,
-      runKmDisplay: "17 km (Easier)",
+      runKmDisplay: "17 km (Deload)",
       gymMode: "cutback",
       fuelPractice: false,
       sunDetail:
-        "Easier cutback week! Volume drops on purpose to help you recover—enjoy a relaxed 10 km at ~9:15–10:30/km."
+        "Recovery week! Volume drops on purpose so your joints and muscles absorb Weeks 1–3. Relaxed 10 km at 9:00–9:30/km."
     },
     {
       week: 5,
@@ -322,7 +331,7 @@ window.PROGRAM_DATA = (function () {
       startDate: "2027-01-04",
       tueKm: 5,
       thuKm: 5,
-      thuLabel: "5 km Easy",
+      thuLabel: "5 km Easy + Hills",
       thuStrides: false,
       sunKm: 14,
       sunLabel: "14 km Long + Fuel",
@@ -332,7 +341,7 @@ window.PROGRAM_DATA = (function () {
       fuelPractice: true,
       fuelCheckpoints: "5 km & 10 km",
       sunDetail:
-        "14 km long run (~9:15–10:30/km). Start fuelling practice today: take a gel or banana every 5 km (at 5 km & 10 km), plus 1-min walk breaks every 2–3 km if needed."
+        "14 km long run (~9:00–9:30/km). Start fuelling practice today: take a gel or banana + water/electrolytes at 5 km & 10 km."
     },
     {
       week: 6,
@@ -342,7 +351,7 @@ window.PROGRAM_DATA = (function () {
       startDate: "2027-01-11",
       tueKm: 5.5,
       thuKm: 5.5,
-      thuLabel: "5.5 km Easy",
+      thuLabel: "5.5 km Easy + Hills",
       thuStrides: false,
       sunKm: 16,
       sunLabel: "16 km PEAK Long",
@@ -352,7 +361,7 @@ window.PROGRAM_DATA = (function () {
       fuelPractice: true,
       fuelCheckpoints: "5 km, 10 km & 15 km",
       sunDetail:
-        "Peak long run of the entire plan! Stay patient (~9:15–10:30/km), practise fuelling (gel or banana every 5 km: 5, 10 & 15 km), and use 1-min walk breaks as needed."
+        "Peak long run of the entire plan! Hold 9:00–9:30/km, fuel every 5 km (5, 10 & 15 km), and rehearse your exact race-day kit & shoes."
     },
     {
       week: 7,
@@ -372,7 +381,7 @@ window.PROGRAM_DATA = (function () {
       fuelPractice: true,
       fuelCheckpoints: "5 km, 10 km & 15 km",
       sunDetail:
-        "TARGET HALF MARATHON — 21.1 km! Trust your 7 weeks of training, start calm, fuel with a gel or banana every 5 km, take 1-min walk breaks if helpful, and soak in your finish!"
+        "HYDERABAD HALF MARATHON — 21.1 km! Start calm (~9:15/km), take 1-min walk breaks at aid stations, fuel every 5 km, and finish strong under the 3:30 cut-off!"
     }
   ];
 
@@ -420,14 +429,14 @@ window.PROGRAM_DATA = (function () {
       const isCutback = rw.gymMode === "cutback";
       const isTaper = rw.gymMode === "taper";
 
-      // 1. MONDAY — GYM A (Upper Body & Core)
+      // 1. MONDAY — GYM A (Heavy Upper Body & Core)
       const monDate = addDays(rw.startDate, 0);
       const monId = `${wId}-d1`;
       const monDetailNote = isTaper
-        ? "Week 7 Taper: Half volume, light weights, no new exercises. Keep legs completely fresh."
+        ? "Week 7 Taper: 2 light sets @ 3–4 RIR, no new exercises. Keep legs and CNS completely fresh."
         : isCutback
-        ? "Week 4 Recovery: Keep gym sessions to 2 sets. Day after your long run—keep it light on the legs."
-        : "3 sets of 8–12 (~45 min). Day after your long run, so keep it light on the legs.";
+          ? "Week 4 Deload: Keep weights heavy, drop working sets to 2 so fatigue clears while muscle stays."
+          : "3–4 sets × 6–10 reps @ 2 RIR (~50 min). Heavy upper-body tension preserves muscle in a deficit with zero leg fatigue.";
 
       const monItems = STRENGTH_TEMPLATES.gymA.exercises.map((ex) => ({
         id: `${monId}-${ex.key}`,
@@ -446,26 +455,26 @@ window.PROGRAM_DATA = (function () {
         isoDate: monDate,
         displayDate: formatShortDate(monDate),
         calendarLabel: isTaper
-          ? "Gym A (Light ½ vol)"
+          ? "Gym A (Light 2 sets)"
           : isCutback
-          ? "Gym A (2 sets)"
-          : "Gym A (Upper & Core)",
+            ? "Gym A (2 sets Heavy)"
+            : "Gym A (Heavy Upper)",
         title: isTaper
-          ? "Gym A: Light Upper & Core (½ Vol)"
+          ? "Gym A: Light Upper & Core (Taper)"
           : isCutback
-          ? "Gym A: Upper & Core (2 Sets)"
-          : "Gym A: Upper Body & Core",
-        duration: isTaper ? "~25 min" : isCutback ? "~30–35 min" : "~45 min",
+            ? "Gym A: Heavy Upper & Core (2 Sets — Deload)"
+            : "Gym A: Heavy Upper Body & Core",
+        duration: isTaper ? "~25–30 min" : isCutback ? "~35 min" : "~50 min",
         purpose: isTaper
-          ? "Half volume & light — no new exercises"
+          ? "Light 2 sets @ 3–4 RIR — stay sharp without fatigue"
           : isCutback
-          ? "Recovery week — 2 sets, light on legs"
-          : "Day after long run — keep it light on legs",
+            ? "Deload — keep weights heavy, drop to 2 sets"
+            : "Preserve upper-body muscle — zero leg load after Sunday",
         category: "gym-a",
         quickFacts: [
-          { label: "Sets", value: isTaper ? "½ Volume" : isCutback ? "2 sets" : "3 × 8–12" },
-          { label: "Focus", value: "Upper + Core" },
-          { label: "Legs", value: "Keep Light" }
+          { label: "Sets", value: isTaper ? "2 Light" : isCutback ? "2 Heavy" : "3–4 × 6–10" },
+          { label: "Effort", value: isTaper ? "3–4 RIR" : "2 RIR" },
+          { label: "Legs", value: "Zero Load" }
         ],
         items: monItems
       });
@@ -484,12 +493,12 @@ window.PROGRAM_DATA = (function () {
         calendarLabel: `${rw.tueKm} km Easy`,
         title: `Easy Run — ${rw.tueKm} km`,
         duration: estimateRunDuration(rw.tueKm, 8.75, 9.5),
-        purpose: "Conversational pace (~8:45–9:30/km). Slow down if it's hilly.",
+        purpose: "Conversational pace (~8:45–9:30/km). Speak in full sentences.",
         category: "run",
         quickFacts: [
           { label: "Distance", value: `${rw.tueKm} km` },
           { label: "Pace", value: "8:45–9:30/km" },
-          { label: "Effort", value: "Full Sentences" }
+          { label: "Effort", value: "Conversational" }
         ],
         items: [
           {
@@ -499,7 +508,7 @@ window.PROGRAM_DATA = (function () {
             km: rw.tueKm,
             recommended: "Pace: ~8:45–9:30/km • Conversational",
             detail:
-              "Run at a pace where you can speak in full sentences. Slow down if it's hilly—if you miss a run, don't double up."
+              "Run at a relaxed pace where you can speak in full sentences. If you miss a run, never double up."
           },
           {
             id: `${tueId}-stretch`,
@@ -512,67 +521,93 @@ window.PROGRAM_DATA = (function () {
         ]
       });
 
-      // 3. WEDNESDAY — GYM B (Legs)
+      // 3. WEDNESDAY — GYM B (Heavy Lower — Runner-Specific, or Mobility Only in Week 7)
       const wedDate = addDays(rw.startDate, 2);
       const wedId = `${wId}-d3`;
-      const wedDetailNote = isTaper
-        ? "Week 7 Taper: Stay light with half the volume and no new exercises so legs feel springy on Sunday."
-        : isCutback
-        ? "Week 4 Recovery: 2 sets of 8–10, controlled, stopping 2 reps short of failure."
-        : "3 sets of 8–10, controlled, stopping 2 reps short of failure. Your only real leg day—4 days before the long run. Sore >48 hrs? Drop to 2 sets.";
+      if (isTaper) {
+        days.push({
+          id: wedId,
+          week: rw.week,
+          dayIndex: 3,
+          dayName: dayNames[2],
+          shortDay: shortDays[2],
+          isoDate: wedDate,
+          displayDate: formatShortDate(wedDate),
+          calendarLabel: "Mobility Only (Skip Legs)",
+          title: "Light Mobility Only (Skip Heavy Legs)",
+          duration: "20 min",
+          purpose: "Skip heavy leg lifting completely in Race Week so your legs feel springy on Sunday.",
+          category: "gym-c",
+          quickFacts: [
+            { label: "Heavy Legs", value: "Skipped" },
+            { label: "Focus", value: "Hip & Ankle Flow" },
+            { label: "Goal", value: "100% Fresh Legs" }
+          ],
+          items: [
+            {
+              id: `${wedId}-taper-mob`,
+              name: "Gentle Hip, Ankle & Calf Mobility Flow",
+              type: "mobility",
+              recommended: "15–20 min • Zero fatigue",
+              detail: "Keep joints loose and blood flowing without any muscular strain before Sunday's 21.1 km."
+            }
+          ]
+        });
+      } else {
+        const wedDetailNote = isCutback
+          ? "Week 4 Deload: Keep weights heavy, drop to 2 sets × 8–10 @ 2 RIR."
+          : "3 sets × 8–10 reps @ 2 RIR (stop 2 reps short of failure). Includes both straight-leg and bent-knee calf raises for Achilles/soleus protection at 90 kg.";
 
-      const wedItems = STRENGTH_TEMPLATES.gymB.exercises.map((ex) => ({
-        id: `${wedId}-${ex.key}`,
-        name: ex.name,
-        type: "gym-b",
-        recommended: isTaper ? ex.taper : isCutback ? ex.cut : ex.std,
-        detail: wedDetailNote
-      }));
+        const wedItems = STRENGTH_TEMPLATES.gymB.exercises.map((ex) => ({
+          id: `${wedId}-${ex.key}`,
+          name: ex.name,
+          type: "gym-b",
+          recommended: isCutback ? ex.cut : ex.std,
+          detail: wedDetailNote
+        }));
 
-      days.push({
-        id: wedId,
-        week: rw.week,
-        dayIndex: 3,
-        dayName: dayNames[2],
-        shortDay: shortDays[2],
-        isoDate: wedDate,
-        displayDate: formatShortDate(wedDate),
-        calendarLabel: isTaper
-          ? "Gym B (Light ½ vol)"
-          : isCutback
-          ? "Gym B Legs (2 sets)"
-          : "Gym B (Legs)",
-        title: isTaper
-          ? "Gym B: Light Legs (½ Volume)"
-          : isCutback
-          ? "Gym B: Legs (2 Sets — Recovery)"
-          : "Gym B: Legs",
-        duration: isTaper ? "~25 min" : isCutback ? "~30–35 min" : "~45 min",
-        purpose: isTaper
-          ? "Half volume, light & controlled — no new exercises"
-          : "Controlled, 2 reps short of failure (4 days before long run)",
-        category: "gym-b",
-        quickFacts: [
-          { label: "Sets", value: isTaper ? "½ Volume" : isCutback ? "2 × 8–10" : "3 × 8–10" },
-          { label: "Effort", value: "2 Reps in Reserve" },
-          { label: "Sore >48h?", value: "Drop to 2 Sets" }
-        ],
-        items: wedItems
-      });
+        days.push({
+          id: wedId,
+          week: rw.week,
+          dayIndex: 3,
+          dayName: dayNames[2],
+          shortDay: shortDays[2],
+          isoDate: wedDate,
+          displayDate: formatShortDate(wedDate),
+          calendarLabel: isCutback ? "Gym B Legs (2 sets Heavy)" : "Gym B (Heavy Lower)",
+          title: isCutback
+            ? "Gym B: Heavy Lower (2 Sets — Deload)"
+            : "Gym B: Heavy Lower (Runner-Specific)",
+          duration: isCutback ? "~35 min" : "~50 min",
+          purpose: "Heavy, controlled, 2 reps short of failure (4 full days before Sunday's long run)",
+          category: "gym-b",
+          quickFacts: [
+            { label: "Sets", value: isCutback ? "2 × 8–10" : "3 × 8–10" },
+            { label: "Effort", value: "2 RIR (No Failure)" },
+            { label: "Sore >48h?", value: "Drop to 2 Sets" }
+          ],
+          items: wedItems
+        });
+      }
 
-      // 4. THURSDAY — EASY RUN (or Week 7: 3 km + 4 strides)
+      // 4. THURSDAY — EASY RUN (+ HILLS in Wks 1–3, 5–6; Easy in Wk 4; 3 km + 4 Strides in Wk 7)
       const thuDate = addDays(rw.startDate, 3);
       const thuId = `${wId}-d4`;
+      const isHillDay = !isCutback && !rw.thuStrides;
       const thuItems = [
         {
           id: `${thuId}-easy-run`,
-          name: `Easy Run — ${rw.thuKm} km`,
+          name: isHillDay ? `Easy Run + Hills — ${rw.thuKm} km` : `Easy Run — ${rw.thuKm} km`,
           type: "run",
           km: rw.thuKm,
-          recommended: "Pace: ~8:45–9:30/km • Conversational",
+          recommended: isHillDay
+            ? "Pace: ~8:45–9:30/km • Rolling hills or 2–3% incline"
+            : "Pace: ~8:45–9:30/km • Conversational",
           detail: rw.thuStrides
             ? "Short, relaxed taper run (~8:45–9:30/km) to keep blood flowing before 4 strides."
-            : "Speak-in-full-sentences pace (~8:45–9:30/km). Slow down if it's hilly."
+            : isHillDay
+              ? "Run on a hilly route or 2–3% treadmill incline to prep your legs for Hyderabad's flyovers. Keep breathing easy."
+              : "Flat, relaxed deload run at conversational pace (~8:45–9:30/km)."
         }
       ];
       if (rw.thuStrides) {
@@ -603,15 +638,21 @@ window.PROGRAM_DATA = (function () {
         isoDate: thuDate,
         displayDate: formatShortDate(thuDate),
         calendarLabel: rw.thuLabel,
-        title: rw.thuStrides ? "Easy Run — 3 km + 4 Strides" : `Easy Run — ${rw.thuKm} km`,
+        title: rw.thuStrides
+          ? "Easy Run — 3 km + 4 Strides"
+          : isHillDay
+            ? `Easy Run (+ Hills) — ${rw.thuKm} km`
+            : `Easy Run — ${rw.thuKm} km`,
         duration: estimateRunDuration(rw.thuKm, 8.75, 9.5),
         purpose: rw.thuStrides
           ? "Final race-week sharpener — crisp and relaxed"
-          : "Conversational pace (~8:45–9:30/km). Slow down if it's hilly.",
+          : isHillDay
+            ? "Rolling hills or 2–3% treadmill incline for Hyderabad flyover prep"
+            : "Relaxed flat recovery run (~8:45–9:30/km)",
         category: "run",
         quickFacts: [
           { label: "Distance", value: rw.thuStrides ? "3 km + 4 strides" : `${rw.thuKm} km` },
-          { label: "Pace", value: "8:45–9:30/km" },
+          { label: "Terrain", value: isHillDay ? "Hills / 2–3%" : "Flat" },
           { label: "Next Day", value: "Friday Rest" }
         ],
         items: thuItems
@@ -629,24 +670,24 @@ window.PROGRAM_DATA = (function () {
         isoDate: friDate,
         displayDate: formatShortDate(friDate),
         calendarLabel: "Rest",
-        title: isTaper ? "Pre-Race Rest, Sleep & Fuel" : "Full Rest Day",
+        title: isTaper ? "Pre-Race Rest, Sleep & Carb-Load" : "Full Rest Day",
         duration: "Rest Day",
-        purpose: "Sleep and food matter more with six training days a week.",
+        purpose: "Protect your recovery: 7.5+ hrs sleep, hydration, and 160–180 g protein.",
         category: "rest",
         quickFacts: [
           { label: "Activity", value: "Full Rest" },
-          { label: "Priority", value: "Sleep & Nutrition" },
-          { label: "Legs", value: "Recover" }
+          { label: "Protein", value: "160–180 g" },
+          { label: "Sleep", value: "7.5+ hrs" }
         ],
         items: [
           {
             id: `${friId}-rest`,
             name: isTaper ? "Pre-Race Rest, Hydration & Carb-Rich Meals" : "Full Rest Day Completed",
             type: "rest",
-            recommended: "Sleep 7.5+ hrs • Eat Well • Hydrate",
+            recommended: "Sleep 7.5+ hrs • Hydrate • Hit Protein Target",
             detail: isTaper
-              ? "Two days to Race Day! Keep meals familiar and carb-rich, hydrate steadily, and get great sleep."
-              : "Protect your one full rest day each week—recovery is where fitness actually gets built."
+              ? "Two days to Race Day! Shift to carb-rich, familiar meals, hydrate with electrolytes, and get great sleep."
+              : "Protect your one full rest day each week—recovery is where fitness and fat loss actually happen."
           },
           {
             id: `${friId}-walk-opt`,
@@ -659,7 +700,7 @@ window.PROGRAM_DATA = (function () {
         ]
       });
 
-      // 6. SATURDAY — GYM C (Weeks 1–6) OR REST / 15-MIN WALK (Week 7)
+      // 6. SATURDAY — GYM C (Mobility + Optional Light Upper) OR REST / 15-MIN WALK (Week 7)
       const satDate = addDays(rw.startDate, 5);
       const satId = `${wId}-d6`;
       if (isTaper) {
@@ -674,11 +715,11 @@ window.PROGRAM_DATA = (function () {
           calendarLabel: "Rest / 15m Walk",
           title: "Rest or 15-Min Walk (Skip Gym C)",
           duration: "Rest or 15 min",
-          purpose: "Skip Gym C so your legs are 100% fresh for race day tomorrow!",
+          purpose: "Skip Gym C so your legs are 100% fresh for Hyderabad Race Day tomorrow!",
           category: "rest",
           quickFacts: [
             { label: "Gym C", value: "Skipped" },
-            { label: "Option", value: "Rest or 15m Walk" },
+            { label: "Nutrition", value: "Carb-Rich" },
             { label: "Tomorrow", value: "21.1 km Race!" }
           ],
           items: [
@@ -687,8 +728,8 @@ window.PROGRAM_DATA = (function () {
               name: "Option A: Full Pre-Race Rest & Kit Prep",
               type: "rest",
               altGroup: "sat-taper",
-              recommended: "Skip Gym C • Lay out race kit, shoes & gels/bananas",
-              detail: "Completing either Option A or Option B marks Saturday 100% done! Early dinner and sleep."
+              recommended: "Skip Gym C • Lay out race kit, bib, shoes & gels/bananas",
+              detail: "Eat a familiar carb-rich dinner early, hydrate with electrolytes, and sleep well."
             },
             {
               id: `${satId}-walk-opt`,
@@ -696,18 +737,19 @@ window.PROGRAM_DATA = (function () {
               type: "mobility",
               altGroup: "sat-taper",
               recommended: "Skip Gym C • Easy 15-min walk only",
-              detail: "Gentle blood flow to keep legs loose without any fatigue. Completing either option finishes Saturday!"
+              detail: "Gentle blood flow to keep legs loose without any fatigue."
             }
           ]
         });
       } else {
         const satDetail = isCutback
-          ? "Week 4 Recovery: Keep to 2 light sets (~30 min). Band or bodyweight only—no heavy legs before Sunday's long run."
-          : "30–40 min total of light band/bodyweight work, core, hip & ankle mobility. No heavy legs because you run long tomorrow morning.";
+          ? "Week 4 Deload: Mobility & core only (~20–25 min). Eat at maintenance calories with extra carbs tonight for Sunday."
+          : "15–20 min hip/ankle mobility + core. Optional 15–20 min light upper pump (3–4 RIR, zero legs). Eat maintenance calories + extra carbs tonight!";
         const satItems = STRENGTH_TEMPLATES.gymC.exercises.map((ex) => ({
           id: `${satId}-${ex.key}`,
           name: ex.name,
           type: "gym-c",
+          optional: ex.key === "opt_upper_pump",
           recommended: isCutback ? ex.cut : ex.std,
           detail: satDetail
         }));
@@ -720,17 +762,17 @@ window.PROGRAM_DATA = (function () {
           shortDay: shortDays[5],
           isoDate: satDate,
           displayDate: formatShortDate(satDate),
-          calendarLabel: isCutback ? "Gym C (2 sets)" : "Gym C (Light & Mob)",
+          calendarLabel: isCutback ? "Gym C (Mobility)" : "Gym C (Mob + Opt Upper)",
           title: isCutback
-            ? "Gym C: Light Full Body & Mobility (2 Sets)"
-            : "Gym C: Light Full Body & Mobility",
-          duration: isCutback ? "25–30 min" : "30–40 min",
-          purpose: "Band/bodyweight, core, hip & ankle mobility — no heavy legs before Sunday!",
+            ? "Gym C: Hip/Ankle Mobility (Deload)"
+            : "Gym C: Mobility (+ Optional Light Upper)",
+          duration: isCutback ? "20–25 min" : "30–40 min",
+          purpose: "Hip & ankle mobility + optional light upper pump — ZERO leg fatigue before Sunday!",
           category: "gym-c",
           quickFacts: [
-            { label: "Duration", value: isCutback ? "25–30 min" : "30–40 min" },
-            { label: "Load", value: "Band / Bodyweight" },
-            { label: "Legs", value: "No Heavy Work" }
+            { label: "Mobility", value: "15–20 min" },
+            { label: "Legs", value: "Zero Load" },
+            { label: "Nutrition", value: "Maintenance + Carbs" }
           ],
           items: satItems
         });
@@ -744,18 +786,18 @@ window.PROGRAM_DATA = (function () {
         sunItems.push(
           {
             id: `${sunId}-race`,
-            name: "RACE DAY — Target Half Marathon (21.1 km)",
+            name: "RACE DAY — Hyderabad Half Marathon (21.1 km)",
             type: "race",
             km: 21.1,
-            recommended: "Sunday, Jan 24 • Start calm • 1-min walk breaks OK",
+            recommended: "Sunday, Jan 24 • Target 9:00–9:30/km (3:10–3:20) • 3:30 Cut-Off",
             detail: rw.sunDetail
           },
           {
             id: `${sunId}-race-fuel`,
-            name: "Race-Day Fuelling — Gel or Banana every 5 km",
+            name: "Race-Day Fuelling — Gel/Banana + Electrolytes every 5 km",
             type: "fuel",
-            recommended: "Checkpoints: 5 km • 10 km • 15 km + Water",
-            detail: "Follow the exact fuelling routine you practised in Weeks 5 & 6—nothing new on race day!"
+            recommended: "Checkpoints: 5 km • 10 km • 15 km + Water at every aid station",
+            detail: "Stick strictly to the fuelling routine you practised in Weeks 5 & 6—nothing new on race day!"
           }
         );
       } else {
@@ -764,25 +806,25 @@ window.PROGRAM_DATA = (function () {
           name: `Long Run — ${rw.sunKm} km`,
           type: "long",
           km: rw.sunKm,
-          recommended: "Pace: ~9:15–10:30/km (30–60s slower than easy)",
+          recommended: "Target: 9:00–9:30/km avg (incl. 1-min walk every 2–3 km)",
           detail: rw.sunDetail
         });
         if (rw.fuelPractice) {
           sunItems.push({
             id: `${sunId}-fuel`,
-            name: `Fuelling Practice — Gel or Banana every 5 km`,
+            name: "Fuelling Practice — Gel/Banana + Electrolytes every 5 km",
             type: "fuel",
             recommended: `Checkpoints: ${rw.fuelCheckpoints}`,
-            detail: "Practise taking a gel or banana every 5 km with water so your race-day fuelling is dialled in."
+            detail: "Practise taking a gel or banana with water/electrolytes every 5 km so your race-day fuelling is dialled in."
           });
         }
         sunItems.push({
           id: `${sunId}-walk-recovery`,
-          name: "Post-Long-Run Meal, Electrolytes & Recovery",
+          name: "Post-Long-Run Meal (Carbs + Protein) & Electrolytes",
           type: "mobility",
           optional: true,
-          recommended: "Optional • Eat & hydrate within 45 min",
-          detail: "Good food and sleep help you recover for Monday's upper-body Gym A."
+          recommended: "Eat within 45 min • Maintenance calories today",
+          detail: "Refuel glycogen and protein so you recover quickly for Monday's Heavy Upper session."
         });
       }
 
@@ -795,27 +837,27 @@ window.PROGRAM_DATA = (function () {
         isoDate: sunDate,
         displayDate: formatShortDate(sunDate),
         calendarLabel: rw.sunLabel,
-        title: isTaper ? "RACE DAY: 21.1 km Half Marathon!" : `Long Run — ${rw.sunKm} km`,
+        title: isTaper ? "RACE DAY: 21.1 km Hyderabad Half Marathon!" : `Long Run — ${rw.sunKm} km`,
         duration: isTaper
-          ? "3h 00m – 3h 30m"
-          : estimateRunDuration(rw.sunKm, 9.25, 10.5),
+          ? "3h 10m – 3h 20m"
+          : estimateRunDuration(rw.sunKm, 9.0, 9.5),
         purpose: isTaper
-          ? "Sunday, Jan 24 — Target Half Marathon!"
+          ? "Sunday, Jan 24 — Finish strong under the 3:30 cut-off!"
           : rw.fuelPractice
-          ? "30–60s/km slower than easy • Walk breaks OK • Practise fuelling every 5 km"
-          : "30–60s/km slower than easy • Take 1-min walk break every 2–3 km if needed",
+            ? "9:00–9:30/km avg • 1m walk/2–3 km • Practise fuelling every 5 km"
+            : "9:00–9:30/km avg • 1-min walk break every 2–3 km",
         category: isTaper ? "race" : "long",
         quickFacts: isTaper
           ? [
-              { label: "Distance", value: "21.1 km" },
-              { label: "Fuelling", value: "Every 5 km" },
-              { label: "Strategy", value: "Start Calm" }
-            ]
+            { label: "Distance", value: "21.1 km" },
+            { label: "Target", value: "3:10–3:20" },
+            { label: "Cut-Off", value: "3:30" }
+          ]
           : [
-              { label: "Distance", value: `${rw.sunKm} km` },
-              { label: "Pace", value: "9:15–10:30/km" },
-              { label: rw.fuelPractice ? "Fuel" : "Walk Breaks", value: rw.fuelPractice ? "Every 5 km" : "1m / 2–3 km" }
-            ],
+            { label: "Distance", value: `${rw.sunKm} km` },
+            { label: "Pace", value: "9:00–9:30/km" },
+            { label: rw.fuelPractice ? "Fuel" : "Walk Breaks", value: rw.fuelPractice ? "Every 5 km" : "1m / 2–3 km" }
+          ],
         items: sunItems
       });
 

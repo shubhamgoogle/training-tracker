@@ -6,6 +6,7 @@ compatible with Google Cloud Run and mobile web browsers.
 """
 
 import collections
+import concurrent.futures
 import csv
 import datetime
 import hashlib
@@ -54,19 +55,73 @@ MAX_NOTE_LENGTH = 500
 ISO_DATE_PATTERN = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 ACTIVITY_ID_PATTERN = re.compile(r"^[a-zA-Z0-9_-]{1,64}$")
 ALLOWED_HOST_PATTERN = re.compile(
-    r"^(127\.0\.0\.1|localhost)(:\d{1,5})?$|^[a-z0-9-]+\.run\.app$"
+    r"^(127\.0\.0\.1|localhost)(:\d{1,5})?$|^[a-z0-9-]+(\.[a-z0-9-]+)?\.run\.app$"
 )
 STRAVA_RUN_SPORTS = frozenset({"run", "trailrun", "trail run", "virtualrun", "virtual run"})
 STRAVA_OAUTH_TTL_SEC = 600  # 10-minute OAuth state validity
 STRAVA_FETCH_AFTER_EPOCH = int(
     datetime.datetime(2026, 11, 1, 0, 0, tzinfo=datetime.timezone.utc).timestamp()
 )
+GOOGLE_HEALTH_NUTRITION_SCOPE = (
+    "https://www.googleapis.com/auth/googlehealth.nutrition.readonly"
+)
+GOOGLE_HEALTH_SCOPES = (
+    "https://www.googleapis.com/auth/googlehealth.activity_and_fitness.readonly "
+    "https://www.googleapis.com/auth/googlehealth.health_metrics_and_measurements.readonly "
+    "https://www.googleapis.com/auth/googlehealth.sleep.readonly "
+    + GOOGLE_HEALTH_NUTRITION_SCOPE
+)
+GOOGLE_ALLOWED_URL_PREFIXES = (
+    "https://oauth2.googleapis.com/",
+    "https://health.googleapis.com/",
+)
+
+
+def _read_local_env_py_vars() -> dict[str, str]:
+    """Safely parse KEY=VALUE or KEY='VALUE' lines from local env.py (dev-only, excluded from Docker/git)."""
+    env_path = os.path.join(BASE_DIR, "env.py")
+    if not os.path.isfile(env_path):
+        return {}
+    result: dict[str, str] = {}
+    try:
+        with open(env_path, "r", encoding="utf-8") as f:
+            for raw_line in f:
+                line = raw_line.strip()
+                if not line or line.startswith("#") or "=" not in line:
+                    continue
+                key, val = line.split("=", 1)
+                key = key.strip()
+                val = val.strip()
+                if not re.match(r"^[A-Z0-9_]+$", key):
+                    continue
+                if len(val) >= 2 and val[0] == val[-1] and val[0] in ("'", '"'):
+                    val = val[1:-1].strip()
+                if val:
+                    result[key] = val
+    except OSError:
+        pass
+    return result
 
 
 def get_strava_config() -> tuple[str, str]:
-    """Read Strava OAuth credentials exclusively from environment variables."""
+    """Read Strava OAuth credentials from environment variables (or local dev env.py)."""
     client_id = os.environ.get("STRAVA_CLIENT_ID", "").strip()
     client_secret = os.environ.get("STRAVA_CLIENT_SECRET", "").strip()
+    if not client_id or not client_secret:
+        local_vars = _read_local_env_py_vars()
+        client_id = client_id or local_vars.get("STRAVA_CLIENT_ID", "")
+        client_secret = client_secret or local_vars.get("STRAVA_CLIENT_SECRET", "")
+    return client_id, client_secret
+
+
+def get_google_health_config() -> tuple[str, str]:
+    """Read Google Health API OAuth credentials from environment variables (or local dev env.py)."""
+    client_id = os.environ.get("GOOGLE_HEALTH_CLIENT_ID", "").strip()
+    client_secret = os.environ.get("GOOGLE_HEALTH_CLIENT_SECRET", "").strip()
+    if not client_id or not client_secret:
+        local_vars = _read_local_env_py_vars()
+        client_id = client_id or local_vars.get("GOOGLE_HEALTH_CLIENT_ID", "")
+        client_secret = client_secret or local_vars.get("GOOGLE_HEALTH_CLIENT_SECRET", "")
     return client_id, client_secret
 
 
@@ -185,11 +240,104 @@ def _read_state_from_conn(conn: sqlite3.Connection) -> dict:
         }
         for row in cur.fetchall()
     ]
+    cur.execute(
+        """
+        SELECT metric_date, sleep_min, sleep_deep_min, sleep_rem_min, sleep_light_min,
+               sleep_awake_min, rhr_bpm, hrv_ms, spo2_pct, resp_rate, vo2_max,
+               weight_kg, body_fat_pct, steps, calories_burned, active_zone_min,
+               active_min_mod_vig, distance_km, food_kcal, protein_g, carbs_g,
+               fat_g, fiber_g, sugar_g, sodium_mg, water_ml, updated_at
+        FROM health_daily_metrics
+        ORDER BY metric_date DESC
+        """
+    )
+    health_metrics = [
+        {
+            "date": str(row[0]),
+            "sleepMin": int(row[1]) if row[1] is not None else None,
+            "sleepDeepMin": int(row[2]) if row[2] is not None else None,
+            "sleepRemMin": int(row[3]) if row[3] is not None else None,
+            "sleepLightMin": int(row[4]) if row[4] is not None else None,
+            "sleepAwakeMin": int(row[5]) if row[5] is not None else None,
+            "rhrBpm": round(float(row[6]), 1) if row[6] is not None else None,
+            "hrvMs": round(float(row[7]), 1) if row[7] is not None else None,
+            "spo2Pct": round(float(row[8]), 1) if row[8] is not None else None,
+            "respRate": round(float(row[9]), 1) if row[9] is not None else None,
+            "vo2Max": round(float(row[10]), 1) if row[10] is not None else None,
+            "weightKg": round(float(row[11]), 2) if row[11] is not None else None,
+            "bodyFatPct": round(float(row[12]), 1) if row[12] is not None else None,
+            "steps": int(row[13]) if row[13] is not None else None,
+            "caloriesBurned": int(row[14]) if row[14] is not None else None,
+            "activeZoneMin": int(row[15]) if row[15] is not None else None,
+            "activeMinModVig": int(row[16]) if row[16] is not None else None,
+            "distanceKm": round(float(row[17]), 2) if row[17] is not None else None,
+            "foodKcal": int(row[18]) if row[18] is not None else None,
+            "proteinG": round(float(row[19]), 1) if row[19] is not None else None,
+            "carbsG": round(float(row[20]), 1) if row[20] is not None else None,
+            "fatG": round(float(row[21]), 1) if row[21] is not None else None,
+            "fiberG": round(float(row[22]), 1) if row[22] is not None else None,
+            "sugarG": round(float(row[23]), 1) if row[23] is not None else None,
+            "sodiumMg": round(float(row[24]), 0) if row[24] is not None else None,
+            "waterMl": int(row[25]) if row[25] is not None else None,
+            "updatedAt": int(row[26]),
+        }
+        for row in cur.fetchall()
+    ]
+    cur.execute(
+        """
+        SELECT exercise_id, start_date, name, exercise_type, duration_sec,
+               calories, distance_km, steps, avg_hr, active_zone_min
+        FROM health_exercises
+        ORDER BY start_date DESC, exercise_id DESC
+        LIMIT 80
+        """
+    )
+    health_exercises = [
+        {
+            "exerciseId": str(row[0]),
+            "startDate": str(row[1]),
+            "name": str(row[2]),
+            "exerciseType": str(row[3]),
+            "durationSec": int(row[4]),
+            "calories": int(row[5]) if row[5] is not None else None,
+            "distanceKm": round(float(row[6]), 2) if row[6] is not None else None,
+            "steps": int(row[7]) if row[7] is not None else None,
+            "avgHr": round(float(row[8]), 1) if row[8] is not None else None,
+            "activeZoneMin": int(row[9]) if row[9] is not None else None,
+        }
+        for row in cur.fetchall()
+    ]
+    cur.execute(
+        """
+        SELECT log_id, log_date, meal_type, food_name, calories,
+               protein_g, carbs_g, fat_g, fiber_g
+        FROM health_nutrition_logs
+        ORDER BY log_date DESC, log_id DESC
+        LIMIT 120
+        """
+    )
+    health_nutrition_logs = [
+        {
+            "logId": str(row[0]),
+            "logDate": str(row[1]),
+            "mealType": str(row[2]),
+            "foodName": str(row[3]),
+            "calories": int(row[4]) if row[4] is not None else None,
+            "proteinG": round(float(row[5]), 1) if row[5] is not None else None,
+            "carbsG": round(float(row[6]), 1) if row[6] is not None else None,
+            "fatG": round(float(row[7]), 1) if row[7] is not None else None,
+            "fiberG": round(float(row[8]), 1) if row[8] is not None else None,
+        }
+        for row in cur.fetchall()
+    ]
     return {
         "logs": logs,
         "notes": notes,
         "swaps": swaps,
         "stravaActivities": strava_activities,
+        "healthMetrics": health_metrics,
+        "healthExercises": health_exercises,
+        "healthNutritionLogs": health_nutrition_logs,
     }
 
 
@@ -368,6 +516,212 @@ def _restore_from_snapshot(conn: sqlite3.Connection) -> None:
                 act_rows,
             )
 
+    h_metrics = data.get("healthMetrics", [])
+    if isinstance(h_metrics, list):
+        h_rows = []
+        for m in h_metrics[:240]:
+            if not isinstance(m, dict):
+                continue
+            mdate = str(m.get("date", "")).strip()
+            if not ISO_DATE_PATTERN.match(mdate):
+                continue
+
+            def _opt_int(key: str, lo: int, hi: int) -> int | None:
+                v = m.get(key)
+                if isinstance(v, (int, float)) and not isinstance(v, bool) and lo <= v <= hi:
+                    return int(round(v))
+                return None
+
+            def _opt_flt(key: str, lo: float, hi: float, nd: int = 1) -> float | None:
+                v = m.get(key)
+                if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) and lo <= float(v) <= hi:
+                    return round(float(v), nd)
+                return None
+
+            upd = m.get("updatedAt", 0)
+            h_rows.append(
+                (
+                    mdate,
+                    _opt_int("sleepMin", 0, 1440),
+                    _opt_int("sleepDeepMin", 0, 1440),
+                    _opt_int("sleepRemMin", 0, 1440),
+                    _opt_int("sleepLightMin", 0, 1440),
+                    _opt_int("sleepAwakeMin", 0, 1440),
+                    _opt_flt("rhrBpm", 25, 180, 1),
+                    _opt_flt("hrvMs", 1, 300, 1),
+                    _opt_flt("spo2Pct", 70, 100, 1),
+                    _opt_flt("respRate", 4, 60, 1),
+                    _opt_flt("vo2Max", 10, 100, 1),
+                    _opt_flt("weightKg", 20, 300, 2),
+                    _opt_flt("bodyFatPct", 2, 70, 1),
+                    _opt_int("steps", 0, 250000),
+                    _opt_int("caloriesBurned", 0, 20000),
+                    _opt_int("activeZoneMin", 0, 1440),
+                    _opt_int("activeMinModVig", 0, 1440),
+                    _opt_flt("distanceKm", 0, 300, 2),
+                    _opt_int("foodKcal", 0, 20000),
+                    _opt_flt("proteinG", 0, 1000, 1),
+                    _opt_flt("carbsG", 0, 2000, 1),
+                    _opt_flt("fatG", 0, 1000, 1),
+                    _opt_flt("fiberG", 0, 300, 1),
+                    _opt_flt("sugarG", 0, 1000, 1),
+                    _opt_flt("sodiumMg", 0, 30000, 0),
+                    _opt_int("waterMl", 0, 25000),
+                    int(upd) if isinstance(upd, int) and upd >= 0 else 0,
+                )
+            )
+        if h_rows:
+            conn.executemany(
+                """
+                INSERT INTO health_daily_metrics (
+                    metric_date, sleep_min, sleep_deep_min, sleep_rem_min, sleep_light_min,
+                    sleep_awake_min, rhr_bpm, hrv_ms, spo2_pct, resp_rate, vo2_max,
+                    weight_kg, body_fat_pct, steps, calories_burned, active_zone_min,
+                    active_min_mod_vig, distance_km, food_kcal, protein_g, carbs_g,
+                    fat_g, fiber_g, sugar_g, sodium_mg, water_ml, updated_at
+                ) VALUES (
+                    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+                )
+                ON CONFLICT(metric_date) DO UPDATE SET
+                    sleep_min = COALESCE(excluded.sleep_min, health_daily_metrics.sleep_min),
+                    sleep_deep_min = COALESCE(excluded.sleep_deep_min, health_daily_metrics.sleep_deep_min),
+                    sleep_rem_min = COALESCE(excluded.sleep_rem_min, health_daily_metrics.sleep_rem_min),
+                    sleep_light_min = COALESCE(excluded.sleep_light_min, health_daily_metrics.sleep_light_min),
+                    sleep_awake_min = COALESCE(excluded.sleep_awake_min, health_daily_metrics.sleep_awake_min),
+                    rhr_bpm = COALESCE(excluded.rhr_bpm, health_daily_metrics.rhr_bpm),
+                    hrv_ms = COALESCE(excluded.hrv_ms, health_daily_metrics.hrv_ms),
+                    spo2_pct = COALESCE(excluded.spo2_pct, health_daily_metrics.spo2_pct),
+                    resp_rate = COALESCE(excluded.resp_rate, health_daily_metrics.resp_rate),
+                    vo2_max = COALESCE(excluded.vo2_max, health_daily_metrics.vo2_max),
+                    weight_kg = COALESCE(excluded.weight_kg, health_daily_metrics.weight_kg),
+                    body_fat_pct = COALESCE(excluded.body_fat_pct, health_daily_metrics.body_fat_pct),
+                    steps = COALESCE(excluded.steps, health_daily_metrics.steps),
+                    calories_burned = COALESCE(excluded.calories_burned, health_daily_metrics.calories_burned),
+                    active_zone_min = COALESCE(excluded.active_zone_min, health_daily_metrics.active_zone_min),
+                    active_min_mod_vig = COALESCE(excluded.active_min_mod_vig, health_daily_metrics.active_min_mod_vig),
+                    distance_km = COALESCE(excluded.distance_km, health_daily_metrics.distance_km),
+                    food_kcal = COALESCE(excluded.food_kcal, health_daily_metrics.food_kcal),
+                    protein_g = COALESCE(excluded.protein_g, health_daily_metrics.protein_g),
+                    carbs_g = COALESCE(excluded.carbs_g, health_daily_metrics.carbs_g),
+                    fat_g = COALESCE(excluded.fat_g, health_daily_metrics.fat_g),
+                    fiber_g = COALESCE(excluded.fiber_g, health_daily_metrics.fiber_g),
+                    sugar_g = COALESCE(excluded.sugar_g, health_daily_metrics.sugar_g),
+                    sodium_mg = COALESCE(excluded.sodium_mg, health_daily_metrics.sodium_mg),
+                    water_ml = COALESCE(excluded.water_ml, health_daily_metrics.water_ml),
+                    updated_at = MAX(excluded.updated_at, health_daily_metrics.updated_at)
+                """,
+                h_rows,
+            )
+
+    h_exercises = data.get("healthExercises", [])
+    if isinstance(h_exercises, list):
+        ex_rows = []
+        now_ms = int(time.time() * 1000)
+        for ex in h_exercises[:120]:
+            if not isinstance(ex, dict):
+                continue
+            eid = str(ex.get("exerciseId", "")).strip()
+            sdate = str(ex.get("startDate", "")).strip()
+            if not ACTIVITY_ID_PATTERN.match(eid) or not ISO_DATE_PATTERN.match(sdate):
+                continue
+            name = str(ex.get("name", "Workout")).strip()[:100] or "Workout"
+            etype = str(ex.get("exerciseType", "WORKOUT")).strip()[:40] or "WORKOUT"
+            dur = ex.get("durationSec", 0)
+            cals = ex.get("calories")
+            dist = ex.get("distanceKm")
+            stps = ex.get("steps")
+            hr = ex.get("avgHr")
+            azm = ex.get("activeZoneMin")
+            ex_rows.append(
+                (
+                    eid,
+                    sdate,
+                    name,
+                    etype,
+                    max(0, int(dur)) if isinstance(dur, (int, float)) else 0,
+                    int(cals) if isinstance(cals, (int, float)) and 0 <= cals <= 15000 else None,
+                    round(float(dist), 2) if isinstance(dist, (int, float)) and 0 <= dist <= 300 else None,
+                    int(stps) if isinstance(stps, (int, float)) and 0 <= stps <= 250000 else None,
+                    round(float(hr), 1) if isinstance(hr, (int, float)) and 30 <= hr <= 240 else None,
+                    int(azm) if isinstance(azm, (int, float)) and 0 <= azm <= 1440 else None,
+                    now_ms,
+                )
+            )
+        if ex_rows:
+            conn.executemany(
+                """
+                INSERT INTO health_exercises (
+                    exercise_id, start_date, name, exercise_type, duration_sec,
+                    calories, distance_km, steps, avg_hr, active_zone_min, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(exercise_id) DO UPDATE SET
+                    start_date = excluded.start_date,
+                    name = excluded.name,
+                    exercise_type = excluded.exercise_type,
+                    duration_sec = excluded.duration_sec,
+                    calories = excluded.calories,
+                    distance_km = excluded.distance_km,
+                    steps = excluded.steps,
+                    avg_hr = excluded.avg_hr,
+                    active_zone_min = excluded.active_zone_min,
+                    updated_at = excluded.updated_at
+                """,
+                ex_rows,
+            )
+
+    h_nutr = data.get("healthNutritionLogs", [])
+    if isinstance(h_nutr, list):
+        n_rows = []
+        now_ms = int(time.time() * 1000)
+        for nl in h_nutr[:200]:
+            if not isinstance(nl, dict):
+                continue
+            lid = str(nl.get("logId", "")).strip()
+            ldate = str(nl.get("logDate", "")).strip()
+            if not ACTIVITY_ID_PATTERN.match(lid) or not ISO_DATE_PATTERN.match(ldate):
+                continue
+            mtype = str(nl.get("mealType", "MEAL")).strip()[:32] or "MEAL"
+            fname = str(nl.get("foodName", "Food item")).strip()[:120] or "Food item"
+            cals = nl.get("calories")
+            prot = nl.get("proteinG")
+            carbs = nl.get("carbsG")
+            fat = nl.get("fatG")
+            fib = nl.get("fiberG")
+            n_rows.append(
+                (
+                    lid,
+                    ldate,
+                    mtype,
+                    fname,
+                    int(cals) if isinstance(cals, (int, float)) and 0 <= cals <= 10000 else None,
+                    round(float(prot), 1) if isinstance(prot, (int, float)) and 0 <= prot <= 500 else None,
+                    round(float(carbs), 1) if isinstance(carbs, (int, float)) and 0 <= carbs <= 1000 else None,
+                    round(float(fat), 1) if isinstance(fat, (int, float)) and 0 <= fat <= 500 else None,
+                    round(float(fib), 1) if isinstance(fib, (int, float)) and 0 <= fib <= 200 else None,
+                    now_ms,
+                )
+            )
+        if n_rows:
+            conn.executemany(
+                """
+                INSERT INTO health_nutrition_logs (
+                    log_id, log_date, meal_type, food_name, calories,
+                    protein_g, carbs_g, fat_g, fiber_g, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(log_id) DO UPDATE SET
+                    log_date = excluded.log_date,
+                    meal_type = excluded.meal_type,
+                    food_name = excluded.food_name,
+                    calories = excluded.calories,
+                    protein_g = excluded.protein_g,
+                    carbs_g = excluded.carbs_g,
+                    fat_g = excluded.fat_g,
+                    fiber_g = excluded.fiber_g,
+                    updated_at = excluded.updated_at
+                """,
+                n_rows,
+            )
+
 
 def init_db() -> None:
     """Initialize SQLite schema and restore state from persistent storage snapshot."""
@@ -433,6 +787,122 @@ def init_db() -> None:
                 )
                 """
             )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS google_health_auth (
+                    id INTEGER PRIMARY KEY CHECK (id = 1),
+                    access_token TEXT NOT NULL,
+                    refresh_token TEXT NOT NULL,
+                    expires_at INTEGER NOT NULL,
+                    last_synced_at INTEGER NOT NULL,
+                    granted_scope TEXT NOT NULL DEFAULT ''
+                )
+                """
+            )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS health_daily_metrics (
+                    metric_date TEXT PRIMARY KEY,
+                    sleep_min INTEGER,
+                    sleep_deep_min INTEGER,
+                    sleep_rem_min INTEGER,
+                    sleep_light_min INTEGER,
+                    sleep_awake_min INTEGER,
+                    rhr_bpm REAL,
+                    hrv_ms REAL,
+                    spo2_pct REAL,
+                    resp_rate REAL,
+                    vo2_max REAL,
+                    weight_kg REAL,
+                    body_fat_pct REAL,
+                    steps INTEGER,
+                    calories_burned INTEGER,
+                    active_zone_min INTEGER,
+                    active_min_mod_vig INTEGER,
+                    distance_km REAL,
+                    food_kcal INTEGER,
+                    protein_g REAL,
+                    carbs_g REAL,
+                    fat_g REAL,
+                    fiber_g REAL,
+                    sugar_g REAL,
+                    sodium_mg REAL,
+                    water_ml INTEGER,
+                    updated_at INTEGER NOT NULL
+                )
+                """
+            )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS health_exercises (
+                    exercise_id TEXT PRIMARY KEY,
+                    start_date TEXT NOT NULL,
+                    name TEXT NOT NULL,
+                    exercise_type TEXT NOT NULL,
+                    duration_sec INTEGER NOT NULL,
+                    calories INTEGER,
+                    distance_km REAL,
+                    steps INTEGER,
+                    avg_hr REAL,
+                    active_zone_min INTEGER,
+                    updated_at INTEGER NOT NULL
+                )
+                """
+            )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS health_nutrition_logs (
+                    log_id TEXT PRIMARY KEY,
+                    log_date TEXT NOT NULL,
+                    meal_type TEXT NOT NULL,
+                    food_name TEXT NOT NULL,
+                    calories INTEGER,
+                    protein_g REAL,
+                    carbs_g REAL,
+                    fat_g REAL,
+                    fiber_g REAL,
+                    updated_at INTEGER NOT NULL
+                )
+                """
+            )
+            # Safe additive schema migrations for existing SQLite databases
+            existing_auth_cols = {
+                r[1] for r in conn.execute("PRAGMA table_info(google_health_auth)").fetchall()
+            }
+            if "granted_scope" not in existing_auth_cols:
+                conn.execute(
+                    "ALTER TABLE google_health_auth ADD COLUMN granted_scope TEXT NOT NULL DEFAULT ''"
+                )
+            existing_hm_cols = {
+                r[1] for r in conn.execute("PRAGMA table_info(health_daily_metrics)").fetchall()
+            }
+            for col_name, col_type in (
+                ("sleep_deep_min", "INTEGER"),
+                ("sleep_rem_min", "INTEGER"),
+                ("sleep_light_min", "INTEGER"),
+                ("sleep_awake_min", "INTEGER"),
+                ("hrv_ms", "REAL"),
+                ("spo2_pct", "REAL"),
+                ("resp_rate", "REAL"),
+                ("vo2_max", "REAL"),
+                ("body_fat_pct", "REAL"),
+                ("calories_burned", "INTEGER"),
+                ("active_zone_min", "INTEGER"),
+                ("active_min_mod_vig", "INTEGER"),
+                ("distance_km", "REAL"),
+                ("food_kcal", "INTEGER"),
+                ("protein_g", "REAL"),
+                ("carbs_g", "REAL"),
+                ("fat_g", "REAL"),
+                ("fiber_g", "REAL"),
+                ("sugar_g", "REAL"),
+                ("sodium_mg", "REAL"),
+                ("water_ml", "INTEGER"),
+            ):
+                if col_name not in existing_hm_cols:
+                    conn.execute(
+                        f"ALTER TABLE health_daily_metrics ADD COLUMN {col_name} {col_type}"
+                    )
             _restore_from_snapshot(conn)
             conn.commit()
         finally:
@@ -476,20 +946,22 @@ def verify_session_token(signed_session: str) -> tuple[bool, str]:
     return True, csrf_token
 
 
-def create_oauth_state(signed_session: str) -> str:
+def create_oauth_state(signed_session: str, purpose: str = "strava_oauth") -> str:
     """Create a short-lived HMAC-signed OAuth state token bound to the user session."""
     nonce = secrets.token_urlsafe(16)
     ts = str(int(time.time()))
     payload = f"{nonce}.{ts}"
     sig = hmac.new(
         SECRET_KEY,
-        f"strava_oauth:{signed_session}:{payload}".encode("utf-8"),
+        f"{purpose}:{signed_session}:{payload}".encode("utf-8"),
         hashlib.sha256,
     ).hexdigest()
     return f"{payload}.{sig}"
 
 
-def verify_oauth_state(signed_session: str, state_token: str) -> bool:
+def verify_oauth_state(
+    signed_session: str, state_token: str, purpose: str = "strava_oauth"
+) -> bool:
     """Verify OAuth state signature and 10-minute expiration."""
     if not state_token or state_token.count(".") != 2:
         return False
@@ -502,10 +974,156 @@ def verify_oauth_state(signed_session: str, state_token: str) -> bool:
         return False
     expected = hmac.new(
         SECRET_KEY,
-        f"strava_oauth:{signed_session}:{nonce}.{ts_str}".encode("utf-8"),
+        f"{purpose}:{signed_session}:{nonce}.{ts_str}".encode("utf-8"),
         hashlib.sha256,
     ).hexdigest()
     return hmac.compare_digest(sig, expected)
+
+
+def _create_tls_context() -> ssl.SSLContext:
+    """Create a strict TLS 1.2+ SSLContext with fallback to OS CA bundles (macOS Python.org fix)."""
+    ctx = ssl.create_default_context()
+    ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+    if ctx.cert_store_stats().get("x509_ca", 0) == 0:
+        candidates = []
+        try:
+            import certifi  # type: ignore
+            candidates.append(certifi.where())
+        except ImportError:
+            pass
+        candidates.extend(
+            [
+                "/etc/ssl/cert.pem",
+                "/etc/ssl/certs/ca-certificates.crt",
+                "/opt/homebrew/etc/openssl@3/cert.pem",
+            ]
+        )
+        for ca_path in candidates:
+            if ca_path and os.path.isfile(ca_path):
+                ctx.load_verify_locations(cafile=ca_path)
+                break
+    return ctx
+
+
+def _google_https_json(
+    url: str,
+    *,
+    method: str = "GET",
+    headers: dict[str, str] | None = None,
+    form_data: dict[str, str] | None = None,
+    json_body: dict | None = None,
+) -> dict | list:
+    """Perform a TLS 1.2+ verified HTTPS JSON call to Google OAuth2 / Google Health API."""
+    if not url.startswith(GOOGLE_ALLOWED_URL_PREFIXES):
+        raise ValueError("Refusing non-Google HTTPS endpoint")
+    req_headers = {"Accept": "application/json", "User-Agent": "TargetHalfMarathon/1.0"}
+    if headers:
+        req_headers.update(headers)
+    body_bytes = None
+    if form_data is not None:
+        body_bytes = urlencode(form_data).encode("utf-8")
+        req_headers["Content-Type"] = "application/x-www-form-urlencoded"
+    elif json_body is not None:
+        body_bytes = json.dumps(json_body).encode("utf-8")
+        req_headers["Content-Type"] = "application/json; charset=utf-8"
+    req = urllib.request.Request(url, data=body_bytes, headers=req_headers, method=method)
+    ctx = _create_tls_context()
+    with urllib.request.urlopen(req, timeout=15, context=ctx) as resp:
+        return json.loads(resp.read().decode("utf-8"))
+
+
+def _parse_iso_timestamp_sec(ts_str: str) -> float | None:
+    """Parse RFC 3339 timestamp string into epoch seconds."""
+    if not ts_str or not isinstance(ts_str, str):
+        return None
+    cleaned = ts_str.strip()
+    if cleaned.endswith("Z"):
+        cleaned = cleaned[:-1] + "+00:00"
+    try:
+        return datetime.datetime.fromisoformat(cleaned).timestamp()
+    except ValueError:
+        return None
+
+
+def _to_float(val: object) -> float | None:
+    """Safely parse int, float, or protobuf numeric string into a finite float."""
+    if val is None or isinstance(val, bool):
+        return None
+    if isinstance(val, (int, float)):
+        return float(val) if math.isfinite(float(val)) else None
+    if isinstance(val, str):
+        s = val.strip()
+        if not s:
+            return None
+        try:
+            f = float(s)
+            return f if math.isfinite(f) else None
+        except ValueError:
+            return None
+    return None
+
+
+def _to_int(val: object) -> int | None:
+    """Safely parse int, float, or protobuf numeric string into an int."""
+    f = _to_float(val)
+    return int(round(f)) if f is not None else None
+
+
+def _parse_duration_sec(val: object) -> int | None:
+    """Parse protobuf duration strings like '3658s' or '-14400s' into integer seconds."""
+    if val is None or isinstance(val, bool):
+        return None
+    if isinstance(val, (int, float)):
+        return int(round(float(val))) if math.isfinite(float(val)) else None
+    if isinstance(val, str):
+        s = val.strip()
+        if s.endswith("s"):
+            s = s[:-1]
+        f = _to_float(s)
+        return int(round(f)) if f is not None else None
+    return None
+
+
+def _extract_local_date(ts_str: object, offset_str: object = None) -> str | None:
+    """Convert RFC 3339 timestamp + optional protobuf utcOffset ('19800s') into local YYYY-MM-DD."""
+    if not isinstance(ts_str, str) or not ts_str.strip():
+        return None
+    epoch = _parse_iso_timestamp_sec(ts_str)
+    if epoch is None:
+        return _extract_civil_date(ts_str)
+    offset_sec = _parse_duration_sec(offset_str)
+    if offset_sec is None:
+        offset_sec = 0
+    if -50400 <= offset_sec <= 50400:
+        tz = datetime.timezone(datetime.timedelta(seconds=offset_sec))
+        return datetime.datetime.fromtimestamp(epoch, tz=tz).strftime("%Y-%m-%d")
+    return datetime.datetime.fromtimestamp(epoch, tz=datetime.timezone.utc).strftime("%Y-%m-%d")
+
+
+def _stable_point_id(name_or_seed: str, prefix: str) -> str:
+    """Extract a safe short ID from a Google Health dataPoint resource name or hash fallback."""
+    if name_or_seed and "/" in name_or_seed:
+        tail = name_or_seed.rsplit("/", 1)[-1].strip()
+        if ACTIVITY_ID_PATTERN.match(tail):
+            return f"{prefix}-{tail}"[:64]
+    digest = hashlib.sha256(name_or_seed.encode("utf-8")).hexdigest()[:16]
+    return f"{prefix}-{digest}"
+
+
+def _extract_civil_date(obj: object) -> str | None:
+    """Extract YYYY-MM-DD from CivilDateTime dict or RFC 3339 string."""
+    if isinstance(obj, str) and len(obj) >= 10 and ISO_DATE_PATTERN.match(obj[:10]):
+        return obj[:10]
+    if isinstance(obj, dict):
+        y, m, d = obj.get("year"), obj.get("month"), obj.get("day")
+        if all(isinstance(v, int) and not isinstance(v, bool) for v in (y, m, d)):
+            return f"{y:04d}-{m:02d}-{d:02d}"
+        for k in ("civilTime", "civilStartTime", "civilEndTime", "date", "sampleTime", "endTime", "startTime", "time", "end", "start"):
+            if k in obj:
+                found = _extract_civil_date(obj[k])
+                if found:
+                    return found
+    return None
 
 
 def _strava_https_json(
@@ -526,8 +1144,7 @@ def _strava_https_json(
         body_bytes = urlencode(form_data).encode("utf-8")
         req_headers["Content-Type"] = "application/x-www-form-urlencoded"
     req = urllib.request.Request(url, data=body_bytes, headers=req_headers, method=method)
-    ctx = ssl.create_default_context()
-    ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+    ctx = _create_tls_context()
     with urllib.request.urlopen(req, timeout=15, context=ctx) as resp:
         return json.loads(resp.read().decode("utf-8"))
 
@@ -659,8 +1276,12 @@ class TrackerRequestHandler(BaseHTTPRequestHandler):
     sys_version = ""
 
     def log_message(self, fmt: str, *args) -> None:
-        """Log requests without leaking sensitive query parameters or headers."""
-        logger.info("%s - %s", self.address_string(), fmt % args)
+        """Log requests without leaking sensitive query parameters (e.g., OAuth code/state)."""
+        safe_args = tuple(
+            re.sub(r"\?[^ ]+", "?<redacted>", a) if isinstance(a, str) else a
+            for a in args
+        )
+        logger.info("%s - %s", self.address_string(), fmt % safe_args)
 
     def _is_https(self) -> bool:
         proto = self.headers.get("X-Forwarded-Proto", "").lower()
@@ -1099,6 +1720,1037 @@ class TrackerRequestHandler(BaseHTTPRequestHandler):
                 conn.close()
         self._send_json(200, {"ok": True, "activities": activities})
 
+    # =========================================================================
+    # Google Health API (Fitbit / Pixel Watch) OAuth 2.0 BFF & Data Sync
+    # =========================================================================
+    def _get_google_health_status_payload(self) -> dict:
+        client_id, client_secret = get_google_health_config()
+        configured = bool(client_id and client_secret)
+        redirect_uri = f"{self._get_safe_base_url()}/api/google-health/callback"
+        with _db_lock:
+            conn = sqlite3.connect(DB_PATH)
+            try:
+                cur = conn.cursor()
+                cur.execute("SELECT last_synced_at, granted_scope FROM google_health_auth WHERE id = 1")
+                row = cur.fetchone()
+                state_data = _read_state_from_conn(conn)
+            finally:
+                conn.close()
+        granted_scope = str(row[1]) if row and row[1] else ""
+        has_nutrition_scope = GOOGLE_HEALTH_NUTRITION_SCOPE in granted_scope
+        return {
+            "configured": configured,
+            "connected": bool(row),
+            "lastSyncedAt": int(row[0]) if row else 0,
+            "hasNutritionScope": has_nutrition_scope,
+            "nutritionScope": GOOGLE_HEALTH_NUTRITION_SCOPE,
+            "redirectUri": redirect_uri,
+            "metrics": state_data.get("healthMetrics", []),
+            "exercises": state_data.get("healthExercises", []),
+            "nutritionLogs": state_data.get("healthNutritionLogs", []),
+        }
+
+    def _refresh_google_health_token_if_needed(self, conn: sqlite3.Connection) -> str | None:
+        client_id, client_secret = get_google_health_config()
+        if not client_id or not client_secret:
+            return None
+        cur = conn.cursor()
+        cur.execute(
+            "SELECT access_token, refresh_token, expires_at FROM google_health_auth WHERE id = 1"
+        )
+        row = cur.fetchone()
+        if not row:
+            return None
+        access_token, refresh_token, expires_at = str(row[0]), str(row[1]), int(row[2])
+        if expires_at > int(time.time()) + 120:
+            return access_token
+        if not refresh_token:
+            raise PermissionError("Google Health refresh token missing; please reconnect.")
+
+        token_resp = _google_https_json(
+            "https://oauth2.googleapis.com/token",
+            method="POST",
+            form_data={
+                "client_id": client_id,
+                "client_secret": client_secret,
+                "refresh_token": refresh_token,
+                "grant_type": "refresh_token",
+            },
+        )
+        if not isinstance(token_resp, dict) or not token_resp.get("access_token"):
+            raise RuntimeError("Google Health token refresh failed")
+        new_access = str(token_resp["access_token"])
+        new_refresh = str(token_resp.get("refresh_token", refresh_token))
+        expires_in = int(token_resp.get("expires_in", 3600))
+        new_expires = int(time.time()) + expires_in
+        conn.execute(
+            """
+            UPDATE google_health_auth
+            SET access_token = ?, refresh_token = ?, expires_at = ?
+            WHERE id = 1
+            """,
+            (new_access, new_refresh, new_expires),
+        )
+        conn.commit()
+        return new_access
+
+    def _sync_google_health_metrics_server_side(
+        self,
+        req_start_date: str | None = None,
+        req_end_date: str | None = None,
+    ) -> tuple[int, dict, int, list[str]]:
+        """Pull all available Fitbit / Google Health API v4 metrics (sleep stages, vitals, body comp, activity, exercises, nutrition & hydration)."""
+        with _db_lock:
+            conn = sqlite3.connect(DB_PATH)
+            try:
+                access_token = self._refresh_google_health_token_if_needed(conn)
+            finally:
+                conn.close()
+        if not access_token:
+            raise PermissionError("Google Health account is not connected")
+
+        headers = {"Authorization": f"Bearer {access_token}"}
+        api_base = "https://health.googleapis.com/v4/users/me/dataTypes"
+        today = datetime.date.today()
+        # Default window: 30 days back (or Dec 1, 2026) through tomorrow (closed-open civil range)
+        default_start = min(datetime.date(2026, 12, 1), today - datetime.timedelta(days=30))
+        start_date = default_start
+        end_date = today + datetime.timedelta(days=1)
+        if req_start_date and ISO_DATE_PATTERN.match(req_start_date):
+            try:
+                parsed_start = datetime.date.fromisoformat(req_start_date)
+                if parsed_start <= today:
+                    start_date = parsed_start
+            except ValueError:
+                pass
+        if req_end_date and ISO_DATE_PATTERN.match(req_end_date):
+            try:
+                parsed_end = datetime.date.fromisoformat(req_end_date)
+                end_date = min(today + datetime.timedelta(days=1), parsed_end + datetime.timedelta(days=1))
+            except ValueError:
+                pass
+        if end_date <= start_date:
+            end_date = start_date + datetime.timedelta(days=1)
+        # Clamp per-sync window to 60 days to keep concurrent API calls fast and bounded
+        if (end_date - start_date).days > 60:
+            start_date = end_date - datetime.timedelta(days=60)
+
+        daily: dict[str, dict] = {}
+        warnings: list[str] = []
+        exercise_rows: list[tuple] = []
+        nutrition_rows: list[tuple] = []
+
+        def add_warning(tag: str) -> None:
+            if tag not in warnings:
+                warnings.append(tag)
+
+        def ensure_day(iso_d: str) -> dict:
+            if iso_d not in daily:
+                daily[iso_d] = {
+                    "sleepMin": None,
+                    "sleepDeepMin": None,
+                    "sleepRemMin": None,
+                    "sleepLightMin": None,
+                    "sleepAwakeMin": None,
+                    "rhrBpm": None,
+                    "hrvMs": None,
+                    "spo2Pct": None,
+                    "respRate": None,
+                    "vo2Max": None,
+                    "weightKg": None,
+                    "bodyFatPct": None,
+                    "steps": None,
+                    "caloriesBurned": None,
+                    "activeZoneMin": None,
+                    "activeMinModVig": None,
+                    "distanceKm": None,
+                    "foodKcal": None,
+                    "proteinG": None,
+                    "carbsG": None,
+                    "fatG": None,
+                    "fiberG": None,
+                    "sugarG": None,
+                    "sodiumMg": None,
+                    "waterMl": None,
+                }
+            return daily[iso_d]
+
+        def _fetch_rollup_chunk(dt_slug: str, c_start: datetime.date, c_end: datetime.date) -> list[dict]:
+            chunk_range = {
+                "start": {"date": {"year": c_start.year, "month": c_start.month, "day": c_start.day}},
+                "end": {"date": {"year": c_end.year, "month": c_end.month, "day": c_end.day}},
+            }
+            resp = _google_https_json(
+                f"{api_base}/{dt_slug}/dataPoints:dailyRollUp",
+                method="POST",
+                headers=headers,
+                json_body={"range": chunk_range, "pageSize": 20},
+            )
+            if isinstance(resp, dict):
+                pts = (
+                    resp.get("rollupDataPoints")
+                    or resp.get("dailyRollupDataPoints")
+                    or resp.get("dataPoints")
+                    or []
+                )
+                if isinstance(pts, list):
+                    return pts
+            return []
+
+        def _fetch_rollup_all(dt_slug: str) -> list[dict]:
+            all_pts: list[dict] = []
+            cur_start = start_date
+            while cur_start < end_date:
+                cur_end = min(end_date, cur_start + datetime.timedelta(days=10))
+                all_pts.extend(_fetch_rollup_chunk(dt_slug, cur_start, cur_end))
+                cur_start = cur_end
+            return all_pts
+
+        # Prefetch all Google Health v4 endpoints concurrently (~5-8s instead of ~55s sequentially)
+        prefetch_tasks: dict[str, object] = {
+            "rollup:steps": lambda: _fetch_rollup_all("steps"),
+            "rollup:total-calories": lambda: _fetch_rollup_all("total-calories"),
+            "rollup:active-zone-minutes": lambda: _fetch_rollup_all("active-zone-minutes"),
+            "rollup:active-minutes": lambda: _fetch_rollup_all("active-minutes"),
+            "rollup:distance": lambda: _fetch_rollup_all("distance"),
+            "get:sleep": lambda: _google_https_json(f"{api_base}/sleep/dataPoints?pageSize=60", method="GET", headers=headers),
+            "get:rhr": lambda: _google_https_json(f"{api_base}/daily-resting-heart-rate/dataPoints?pageSize=60", method="GET", headers=headers),
+            "get:hrv": lambda: _google_https_json(f"{api_base}/daily-heart-rate-variability/dataPoints?pageSize=60", method="GET", headers=headers),
+            "get:spo2": lambda: _google_https_json(f"{api_base}/daily-oxygen-saturation/dataPoints?pageSize=60", method="GET", headers=headers),
+            "get:resp-rate": lambda: _google_https_json(f"{api_base}/daily-respiratory-rate/dataPoints?pageSize=60", method="GET", headers=headers),
+            "get:vo2-max": lambda: _google_https_json(f"{api_base}/vo2-max/dataPoints?pageSize=30", method="GET", headers=headers),
+            "get:weight": lambda: _google_https_json(f"{api_base}/weight/dataPoints?pageSize=50", method="GET", headers=headers),
+            "get:body-fat": lambda: _google_https_json(f"{api_base}/body-fat/dataPoints?pageSize=30", method="GET", headers=headers),
+            "get:exercise": lambda: _google_https_json(f"{api_base}/exercise/dataPoints?pageSize=50", method="GET", headers=headers),
+            "get:nutrition": lambda: _google_https_json(f"{api_base}/nutrition-log/dataPoints?pageSize=100", method="GET", headers=headers),
+            "get:hydration": lambda: _google_https_json(f"{api_base}/hydration-log/dataPoints?pageSize=100", method="GET", headers=headers),
+        }
+        prefetched: dict[str, tuple[object, Exception | None]] = {}
+        with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
+            fut_map = {pool.submit(fn): key for key, fn in prefetch_tasks.items()}
+            for fut in concurrent.futures.as_completed(fut_map):
+                key = fut_map[fut]
+                try:
+                    prefetched[key] = (fut.result(), None)
+                except Exception as exc:  # noqa: BLE001
+                    prefetched[key] = (None, exc)
+
+        def get_prefetched(key: str):
+            val, exc = prefetched.get(key, (None, None))
+            if exc is not None:
+                raise exc
+            return val
+
+        def fetch_rollup(dt_slug: str) -> list[dict]:
+            return get_prefetched(f"rollup:{dt_slug}") or []
+
+        # 1. DAILY STEPS
+        try:
+            for pt in fetch_rollup("steps"):
+                if not isinstance(pt, dict):
+                    continue
+                d_str = _extract_civil_date(pt.get("civilStartTime") or pt.get("startTime"))
+                st_obj = pt.get("steps") or {}
+                cnt = _to_int(st_obj.get("countSum") if isinstance(st_obj, dict) else None)
+                if d_str and cnt is not None and 0 <= cnt <= 250000:
+                    ensure_day(d_str)["steps"] = cnt
+        except (urllib.error.HTTPError, urllib.error.URLError, OSError, ValueError) as exc:
+            logger.warning("Google Health steps sync notice: %s", type(exc).__name__)
+            add_warning("steps")
+
+        # 2. DAILY TOTAL CALORIES BURNED
+        try:
+            for pt in fetch_rollup("total-calories"):
+                if not isinstance(pt, dict):
+                    continue
+                d_str = _extract_civil_date(pt.get("civilStartTime") or pt.get("startTime"))
+                tc_obj = pt.get("totalCalories") or {}
+                kcal = _to_int(tc_obj.get("kcalSum") if isinstance(tc_obj, dict) else None)
+                if d_str and kcal is not None and 0 <= kcal <= 20000:
+                    ensure_day(d_str)["caloriesBurned"] = kcal
+        except (urllib.error.HTTPError, urllib.error.URLError, OSError, ValueError) as exc:
+            logger.warning("Google Health total-calories sync notice: %s", type(exc).__name__)
+            add_warning("total-calories")
+
+        # 3. DAILY ACTIVE ZONE MINUTES
+        try:
+            for pt in fetch_rollup("active-zone-minutes"):
+                if not isinstance(pt, dict):
+                    continue
+                d_str = _extract_civil_date(pt.get("civilStartTime") or pt.get("startTime"))
+                azm_obj = pt.get("activeZoneMinutes") or {}
+                if d_str and isinstance(azm_obj, dict):
+                    fb = _to_int(azm_obj.get("sumInFatBurnHeartZone")) or 0
+                    ca = _to_int(azm_obj.get("sumInCardioHeartZone")) or 0
+                    pk = _to_int(azm_obj.get("sumInPeakHeartZone")) or 0
+                    # Google Health API v4 zone sums are already in Active Zone Minute points
+                    total_azm = min(1440, max(0, fb + ca + pk))
+                    ensure_day(d_str)["activeZoneMin"] = total_azm
+        except (urllib.error.HTTPError, urllib.error.URLError, OSError, ValueError) as exc:
+            logger.warning("Google Health active-zone-minutes sync notice: %s", type(exc).__name__)
+            add_warning("active-zone-minutes")
+
+        # 4. DAILY ACTIVE MINUTES (Moderate + Vigorous)
+        try:
+            for pt in fetch_rollup("active-minutes"):
+                if not isinstance(pt, dict):
+                    continue
+                d_str = _extract_civil_date(pt.get("civilStartTime") or pt.get("startTime"))
+                am_obj = pt.get("activeMinutes") or {}
+                buckets = am_obj.get("activeMinutesRollupByActivityLevel") if isinstance(am_obj, dict) else None
+                if d_str and isinstance(buckets, list):
+                    mod_vig = 0
+                    for b in buckets:
+                        if not isinstance(b, dict):
+                            continue
+                        lvl = str(b.get("activityLevel", "")).upper()
+                        if lvl in ("MODERATE", "VIGOROUS"):
+                            mod_vig += _to_int(b.get("activeMinutesSum")) or 0
+                    ensure_day(d_str)["activeMinModVig"] = min(1440, max(0, mod_vig))
+        except (urllib.error.HTTPError, urllib.error.URLError, OSError, ValueError) as exc:
+            logger.warning("Google Health active-minutes sync notice: %s", type(exc).__name__)
+            add_warning("active-minutes")
+
+        # 5. DAILY DISTANCE
+        try:
+            for pt in fetch_rollup("distance"):
+                if not isinstance(pt, dict):
+                    continue
+                d_str = _extract_civil_date(pt.get("civilStartTime") or pt.get("startTime"))
+                dist_obj = pt.get("distance") or {}
+                mm = _to_float(dist_obj.get("millimetersSum") if isinstance(dist_obj, dict) else None)
+                if d_str and mm is not None and 0 <= mm <= 300_000_000:
+                    ensure_day(d_str)["distanceKm"] = round(mm / 1_000_000.0, 2)
+        except (urllib.error.HTTPError, urllib.error.URLError, OSError, ValueError) as exc:
+            logger.warning("Google Health distance sync notice: %s", type(exc).__name__)
+            add_warning("distance")
+
+        # 6. SLEEP + STAGES (Deep / REM / Light / Awake)
+        try:
+            sleep_resp = get_prefetched("get:sleep")
+            s_points = (sleep_resp.get("dataPoints") or []) if isinstance(sleep_resp, dict) else []
+            sleep_acc: dict[str, dict[str, int]] = {}
+            for pt in s_points:
+                if not isinstance(pt, dict):
+                    continue
+                slp = pt.get("sleep") or {}
+                if not isinstance(slp, dict):
+                    continue
+                iv = slp.get("interval") or {}
+                wake_date = _extract_local_date(
+                    iv.get("endTime") or iv.get("startTime"),
+                    iv.get("endUtcOffset") or iv.get("startUtcOffset"),
+                )
+                if not wake_date or wake_date < start_date.isoformat():
+                    continue
+                deep_m = rem_m = light_m = awake_m = asleep_m = 0
+                stages = slp.get("stages")
+                if isinstance(stages, list) and stages:
+                    for stg in stages:
+                        if not isinstance(stg, dict):
+                            continue
+                        stg_type = str(stg.get("type") or stg.get("stage") or "").upper()
+                        s_iv = stg.get("interval") if isinstance(stg.get("interval"), dict) else stg
+                        t0 = _parse_iso_timestamp_sec(str(s_iv.get("startTime", "")))
+                        t1 = _parse_iso_timestamp_sec(str(s_iv.get("endTime", "")))
+                        if t0 is None or t1 is None or t1 <= t0:
+                            continue
+                        seg_m = int(round((t1 - t0) / 60.0))
+                        if "AWAKE" in stg_type:
+                            awake_m += seg_m
+                        elif "DEEP" in stg_type:
+                            deep_m += seg_m
+                            asleep_m += seg_m
+                        elif "REM" in stg_type:
+                            rem_m += seg_m
+                            asleep_m += seg_m
+                        elif "LIGHT" in stg_type:
+                            light_m += seg_m
+                            asleep_m += seg_m
+                        else:
+                            asleep_m += seg_m
+                if asleep_m == 0:
+                    t0 = _parse_iso_timestamp_sec(str(iv.get("startTime", "")))
+                    t1 = _parse_iso_timestamp_sec(str(iv.get("endTime", "")))
+                    if t0 is not None and t1 is not None and t1 > t0:
+                        asleep_m = int(round((t1 - t0) / 60.0))
+                if 20 <= asleep_m <= 1440:
+                    acc = sleep_acc.setdefault(
+                        wake_date, {"asleep": 0, "deep": 0, "rem": 0, "light": 0, "awake": 0}
+                    )
+                    acc["asleep"] = min(1440, acc["asleep"] + asleep_m)
+                    acc["deep"] = min(1440, acc["deep"] + deep_m)
+                    acc["rem"] = min(1440, acc["rem"] + rem_m)
+                    acc["light"] = min(1440, acc["light"] + light_m)
+                    acc["awake"] = min(1440, acc["awake"] + awake_m)
+            for d_str, acc in sleep_acc.items():
+                day_entry = ensure_day(d_str)
+                day_entry["sleepMin"] = acc["asleep"]
+                if acc["deep"] or acc["rem"] or acc["light"]:
+                    day_entry["sleepDeepMin"] = acc["deep"]
+                    day_entry["sleepRemMin"] = acc["rem"]
+                    day_entry["sleepLightMin"] = acc["light"]
+                    day_entry["sleepAwakeMin"] = acc["awake"]
+        except (urllib.error.HTTPError, urllib.error.URLError, OSError, ValueError) as exc:
+            logger.warning("Google Health sleep sync notice: %s", type(exc).__name__)
+            add_warning("sleep")
+
+        # 7. DAILY RESTING HEART RATE
+        try:
+            rhr_resp = get_prefetched("get:rhr")
+            for pt in (rhr_resp.get("dataPoints") or []) if isinstance(rhr_resp, dict) else []:
+                if not isinstance(pt, dict):
+                    continue
+                payload = pt.get("dailyRestingHeartRate") or {}
+                if not isinstance(payload, dict):
+                    continue
+                d_str = _extract_civil_date(payload.get("date"))
+                bpm = _to_float(payload.get("beatsPerMinute") or payload.get("restingHeartRateBpm"))
+                if d_str and d_str >= start_date.isoformat() and bpm is not None and 25 <= bpm <= 180:
+                    ensure_day(d_str)["rhrBpm"] = round(bpm, 1)
+        except (urllib.error.HTTPError, urllib.error.URLError, OSError, ValueError) as exc:
+            logger.warning("Google Health RHR sync notice: %s", type(exc).__name__)
+            add_warning("rhr")
+
+        # 8. DAILY HEART RATE VARIABILITY (HRV)
+        try:
+            hrv_resp = get_prefetched("get:hrv")
+            for pt in (hrv_resp.get("dataPoints") or []) if isinstance(hrv_resp, dict) else []:
+                if not isinstance(pt, dict):
+                    continue
+                payload = pt.get("dailyHeartRateVariability") or {}
+                if not isinstance(payload, dict):
+                    continue
+                d_str = _extract_civil_date(payload.get("date"))
+                hrv_val = _to_float(payload.get("averageHeartRateVariabilityMilliseconds"))
+                if d_str and d_str >= start_date.isoformat() and hrv_val is not None and 1 <= hrv_val <= 300:
+                    ensure_day(d_str)["hrvMs"] = round(hrv_val, 1)
+        except (urllib.error.HTTPError, urllib.error.URLError, OSError, ValueError) as exc:
+            logger.warning("Google Health HRV sync notice: %s", type(exc).__name__)
+            add_warning("hrv")
+
+        # 9. DAILY OXYGEN SATURATION (SpO2)
+        try:
+            spo2_resp = get_prefetched("get:spo2")
+            for pt in (spo2_resp.get("dataPoints") or []) if isinstance(spo2_resp, dict) else []:
+                if not isinstance(pt, dict):
+                    continue
+                payload = pt.get("dailyOxygenSaturation") or {}
+                if not isinstance(payload, dict):
+                    continue
+                d_str = _extract_civil_date(payload.get("date"))
+                pct = _to_float(payload.get("averagePercentage"))
+                if d_str and d_str >= start_date.isoformat() and pct is not None and 70 <= pct <= 100:
+                    ensure_day(d_str)["spo2Pct"] = round(pct, 1)
+        except (urllib.error.HTTPError, urllib.error.URLError, OSError, ValueError) as exc:
+            logger.warning("Google Health SpO2 sync notice: %s", type(exc).__name__)
+            add_warning("spo2")
+
+        # 10. DAILY RESPIRATORY RATE
+        try:
+            rr_resp = get_prefetched("get:resp-rate")
+            for pt in (rr_resp.get("dataPoints") or []) if isinstance(rr_resp, dict) else []:
+                if not isinstance(pt, dict):
+                    continue
+                payload = pt.get("dailyRespiratoryRate") or {}
+                if not isinstance(payload, dict):
+                    continue
+                d_str = _extract_civil_date(payload.get("date"))
+                br = _to_float(payload.get("breathsPerMinute"))
+                if d_str and d_str >= start_date.isoformat() and br is not None and 4 <= br <= 60:
+                    ensure_day(d_str)["respRate"] = round(br, 1)
+        except (urllib.error.HTTPError, urllib.error.URLError, OSError, ValueError) as exc:
+            logger.warning("Google Health respiratory-rate sync notice: %s", type(exc).__name__)
+            add_warning("resp-rate")
+
+        # 11. VO2 MAX (keep recent + latest historical reading)
+        try:
+            vo2_resp = get_prefetched("get:vo2-max")
+            vo2_points = (vo2_resp.get("dataPoints") or []) if isinstance(vo2_resp, dict) else []
+            latest_vo2: tuple[str, float] | None = None
+            for pt in vo2_points:
+                if not isinstance(pt, dict):
+                    continue
+                payload = pt.get("vo2Max") or {}
+                if not isinstance(payload, dict):
+                    continue
+                d_str = _extract_civil_date(payload.get("sampleTime"))
+                v = _to_float(payload.get("vo2Max"))
+                if d_str and v is not None and 10 <= v <= 100:
+                    if latest_vo2 is None or d_str > latest_vo2[0]:
+                        latest_vo2 = (d_str, round(v, 1))
+                    if d_str >= start_date.isoformat():
+                        ensure_day(d_str)["vo2Max"] = round(v, 1)
+            if latest_vo2:
+                ensure_day(latest_vo2[0])["vo2Max"] = latest_vo2[1]
+        except (urllib.error.HTTPError, urllib.error.URLError, OSError, ValueError) as exc:
+            logger.warning("Google Health VO2 max sync notice: %s", type(exc).__name__)
+            add_warning("vo2-max")
+
+        # 12. WEIGHT (keep all >= start_date + latest historical weigh-in)
+        try:
+            wt_resp = get_prefetched("get:weight")
+            w_points = (wt_resp.get("dataPoints") or []) if isinstance(wt_resp, dict) else []
+            latest_wt: tuple[str, float] | None = None
+            for pt in w_points:
+                if not isinstance(pt, dict):
+                    continue
+                w_obj = pt.get("weight") or {}
+                if not isinstance(w_obj, dict):
+                    continue
+                d_str = _extract_civil_date(w_obj.get("sampleTime") or w_obj.get("time") or w_obj.get("date"))
+                grams = _to_float(w_obj.get("weightGrams"))
+                kg = grams / 1000.0 if grams is not None else _to_float(w_obj.get("weightKilograms") or w_obj.get("kilograms"))
+                if d_str and kg is not None and 20 <= kg <= 300:
+                    if latest_wt is None or d_str > latest_wt[0]:
+                        latest_wt = (d_str, round(kg, 2))
+                    if d_str >= start_date.isoformat():
+                        ensure_day(d_str)["weightKg"] = round(kg, 2)
+            if latest_wt:
+                ensure_day(latest_wt[0])["weightKg"] = latest_wt[1]
+        except (urllib.error.HTTPError, urllib.error.URLError, OSError, ValueError) as exc:
+            logger.warning("Google Health weight sync notice: %s", type(exc).__name__)
+            add_warning("weight")
+
+        # 13. BODY FAT % (keep all >= start_date + latest historical entry)
+        try:
+            bf_resp = get_prefetched("get:body-fat")
+            bf_points = (bf_resp.get("dataPoints") or []) if isinstance(bf_resp, dict) else []
+            latest_bf: tuple[str, float] | None = None
+            for pt in bf_points:
+                if not isinstance(pt, dict):
+                    continue
+                bf_obj = pt.get("bodyFat") or {}
+                if not isinstance(bf_obj, dict):
+                    continue
+                d_str = _extract_civil_date(bf_obj.get("sampleTime") or bf_obj.get("time"))
+                pct = _to_float(bf_obj.get("percentage"))
+                if d_str and pct is not None and 2 <= pct <= 70:
+                    if latest_bf is None or d_str > latest_bf[0]:
+                        latest_bf = (d_str, round(pct, 1))
+                    if d_str >= start_date.isoformat():
+                        ensure_day(d_str)["bodyFatPct"] = round(pct, 1)
+            if latest_bf:
+                ensure_day(latest_bf[0])["bodyFatPct"] = latest_bf[1]
+        except (urllib.error.HTTPError, urllib.error.URLError, OSError, ValueError) as exc:
+            logger.warning("Google Health body-fat sync notice: %s", type(exc).__name__)
+            add_warning("body-fat")
+
+        now_ms = int(time.time() * 1000)
+
+        # 14. EXERCISES / WORKOUTS (Fitbit Air workouts: gym, runs, walks, treadmill)
+        try:
+            ex_resp = get_prefetched("get:exercise")
+            for pt in (ex_resp.get("dataPoints") or []) if isinstance(ex_resp, dict) else []:
+                if not isinstance(pt, dict):
+                    continue
+                ex = pt.get("exercise") or {}
+                if not isinstance(ex, dict):
+                    continue
+                iv = ex.get("interval") or {}
+                s_date = _extract_local_date(
+                    iv.get("startTime"),
+                    iv.get("startUtcOffset"),
+                )
+                if not s_date or s_date < min("2026-11-01", start_date.isoformat()):
+                    continue
+                dur_sec = _parse_duration_sec(ex.get("activeDuration"))
+                if dur_sec is None:
+                    t0 = _parse_iso_timestamp_sec(str(iv.get("startTime", "")))
+                    t1 = _parse_iso_timestamp_sec(str(iv.get("endTime", "")))
+                    if t0 is not None and t1 is not None and t1 > t0:
+                        dur_sec = int(round(t1 - t0))
+                dur_sec = max(0, dur_sec or 0)
+                ex_type = str(ex.get("exerciseType", "WORKOUT")).strip()[:40] or "WORKOUT"
+                disp_name = str(ex.get("displayName") or ex_type.replace("_", " ").title()).strip()[:100]
+                ms = ex.get("metricsSummary") if isinstance(ex.get("metricsSummary"), dict) else {}
+                cals = _to_int(ms.get("caloriesKcal"))
+                dist_mm = _to_float(ms.get("distanceMillimeters"))
+                dist_km = round(dist_mm / 1_000_000.0, 2) if dist_mm is not None and dist_mm > 0 else None
+                ex_steps = _to_int(ms.get("steps"))
+                avg_hr = _to_float(ms.get("averageHeartRateBeatsPerMinute"))
+                azm = _to_int(ms.get("activeZoneMinutes"))
+                eid = _stable_point_id(
+                    str(pt.get("name") or f"{s_date}:{ex_type}:{dur_sec}:{cals}"),
+                    "ex",
+                )
+                exercise_rows.append(
+                    (
+                        eid,
+                        s_date,
+                        disp_name,
+                        ex_type,
+                        dur_sec,
+                        cals if cals is not None and 0 <= cals <= 15000 else None,
+                        dist_km if dist_km is not None and dist_km <= 300 else None,
+                        ex_steps if ex_steps is not None and 0 <= ex_steps <= 250000 else None,
+                        round(avg_hr, 1) if avg_hr is not None and 30 <= avg_hr <= 240 else None,
+                        azm if azm is not None and 0 <= azm <= 1440 else None,
+                        now_ms,
+                    )
+                )
+        except (urllib.error.HTTPError, urllib.error.URLError, OSError, ValueError) as exc:
+            logger.warning("Google Health exercise sync notice: %s", type(exc).__name__)
+            add_warning("exercise")
+
+        # 15. NUTRITION LOGS (Food, Calories, Protein, Carbs, Fat, Fiber, Sugar, Sodium)
+        nutrition_scope_granted = True
+        try:
+            nutr_resp = get_prefetched("get:nutrition")
+            nutr_daily: dict[str, dict[str, float]] = {}
+            for pt in (nutr_resp.get("dataPoints") or []) if isinstance(nutr_resp, dict) else []:
+                if not isinstance(pt, dict):
+                    continue
+                nl = pt.get("nutritionLog") or {}
+                if not isinstance(nl, dict):
+                    continue
+                iv = nl.get("interval") or {}
+                l_date = _extract_local_date(
+                    iv.get("startTime") or iv.get("endTime"),
+                    iv.get("startUtcOffset") or iv.get("endUtcOffset"),
+                ) or _extract_civil_date(iv)
+                if not l_date or l_date < start_date.isoformat():
+                    continue
+                mtype = str(nl.get("mealType", "MEAL")).strip()[:32] or "MEAL"
+                fname = str(nl.get("foodDisplayName") or "Logged food").strip()[:120]
+                energy_obj = nl.get("energy") if isinstance(nl.get("energy"), dict) else {}
+                kcal = _to_float(energy_obj.get("kcal"))
+                carb_obj = nl.get("totalCarbohydrate") if isinstance(nl.get("totalCarbohydrate"), dict) else {}
+                carbs_g = _to_float(carb_obj.get("grams"))
+                fat_obj = nl.get("totalFat") if isinstance(nl.get("totalFat"), dict) else {}
+                fat_g = _to_float(fat_obj.get("grams"))
+                prot_g: float | None = None
+                fiber_g: float | None = None
+                sugar_g: float | None = None
+                sodium_mg: float | None = None
+
+                nutrients = nl.get("nutrients")
+                if isinstance(nutrients, list):
+                    for item in nutrients:
+                        if not isinstance(item, dict):
+                            continue
+                        n_name = str(item.get("nutrient", "")).upper()
+                        qty = item.get("quantity") if isinstance(item.get("quantity"), dict) else {}
+                        grams_val = _to_float(qty.get("grams"))
+                        mg_val = _to_float(qty.get("milligrams"))
+                        if grams_val is None and mg_val is not None:
+                            grams_val = mg_val / 1000.0
+                        if grams_val is None:
+                            continue
+                        if "PROTEIN" in n_name:
+                            prot_g = (prot_g or 0.0) + grams_val
+                        elif "FIBER" in n_name:
+                            fiber_g = (fiber_g or 0.0) + grams_val
+                        elif "SUGAR" in n_name:
+                            sugar_g = (sugar_g or 0.0) + grams_val
+                        elif "SODIUM" in n_name:
+                            sodium_mg = (sodium_mg or 0.0) + (mg_val if mg_val is not None else grams_val * 1000.0)
+                        elif carbs_g is None and "CARB" in n_name:
+                            carbs_g = grams_val
+                        elif fat_g is None and n_name in ("FAT", "TOTAL_FAT"):
+                            fat_g = grams_val
+
+                acc = nutr_daily.setdefault(
+                    l_date,
+                    {"kcal": 0.0, "prot": 0.0, "carbs": 0.0, "fat": 0.0, "fiber": 0.0, "sugar": 0.0, "sodium": 0.0},
+                )
+                if kcal is not None and kcal >= 0:
+                    acc["kcal"] += kcal
+                if prot_g is not None and prot_g >= 0:
+                    acc["prot"] += prot_g
+                if carbs_g is not None and carbs_g >= 0:
+                    acc["carbs"] += carbs_g
+                if fat_g is not None and fat_g >= 0:
+                    acc["fat"] += fat_g
+                if fiber_g is not None and fiber_g >= 0:
+                    acc["fiber"] += fiber_g
+                if sugar_g is not None and sugar_g >= 0:
+                    acc["sugar"] += sugar_g
+                if sodium_mg is not None and sodium_mg >= 0:
+                    acc["sodium"] += sodium_mg
+
+                lid = _stable_point_id(
+                    str(pt.get("name") or f"{l_date}:{mtype}:{fname}:{kcal}"),
+                    "nl",
+                )
+                nutrition_rows.append(
+                    (
+                        lid,
+                        l_date,
+                        mtype,
+                        fname,
+                        int(round(kcal)) if kcal is not None and 0 <= kcal <= 10000 else None,
+                        round(prot_g, 1) if prot_g is not None and 0 <= prot_g <= 500 else None,
+                        round(carbs_g, 1) if carbs_g is not None and 0 <= carbs_g <= 1000 else None,
+                        round(fat_g, 1) if fat_g is not None and 0 <= fat_g <= 500 else None,
+                        round(fiber_g, 1) if fiber_g is not None and 0 <= fiber_g <= 200 else None,
+                        now_ms,
+                    )
+                )
+            for d_str, acc in nutr_daily.items():
+                day_entry = ensure_day(d_str)
+                if acc["kcal"] > 0:
+                    day_entry["foodKcal"] = min(20000, int(round(acc["kcal"])))
+                if acc["prot"] > 0:
+                    day_entry["proteinG"] = round(min(1000.0, acc["prot"]), 1)
+                if acc["carbs"] > 0:
+                    day_entry["carbsG"] = round(min(2000.0, acc["carbs"]), 1)
+                if acc["fat"] > 0:
+                    day_entry["fatG"] = round(min(1000.0, acc["fat"]), 1)
+                if acc["fiber"] > 0:
+                    day_entry["fiberG"] = round(min(300.0, acc["fiber"]), 1)
+                if acc["sugar"] > 0:
+                    day_entry["sugarG"] = round(min(1000.0, acc["sugar"]), 1)
+                if acc["sodium"] > 0:
+                    day_entry["sodiumMg"] = round(min(30000.0, acc["sodium"]), 0)
+        except urllib.error.HTTPError as exc:
+            if exc.code == 403:
+                nutrition_scope_granted = False
+                add_warning("nutrition_scope_needed")
+            else:
+                logger.warning("Google Health nutrition-log sync HTTP %s", exc.code)
+                add_warning("nutrition")
+        except (urllib.error.URLError, OSError, ValueError) as exc:
+            logger.warning("Google Health nutrition-log sync notice: %s", type(exc).__name__)
+            add_warning("nutrition")
+
+        # 16. HYDRATION LOGS (Water intake in ml)
+        if nutrition_scope_granted:
+            try:
+                hyd_resp = get_prefetched("get:hydration")
+                water_daily: dict[str, float] = {}
+                for pt in (hyd_resp.get("dataPoints") or []) if isinstance(hyd_resp, dict) else []:
+                    if not isinstance(pt, dict):
+                        continue
+                    hl = pt.get("hydrationLog") or {}
+                    if not isinstance(hl, dict):
+                        continue
+                    iv = hl.get("interval") or {}
+                    l_date = _extract_local_date(
+                        iv.get("startTime") or iv.get("endTime"),
+                        iv.get("startUtcOffset") or iv.get("endUtcOffset"),
+                    ) or _extract_civil_date(iv)
+                    if not l_date or l_date < start_date.isoformat():
+                        continue
+                    amt = hl.get("amountConsumed") if isinstance(hl.get("amountConsumed"), dict) else {}
+                    ml = _to_float(amt.get("milliliters"))
+                    if ml is not None and 0 < ml <= 25000:
+                        water_daily[l_date] = water_daily.get(l_date, 0.0) + ml
+                for d_str, total_ml in water_daily.items():
+                    ensure_day(d_str)["waterMl"] = min(25000, int(round(total_ml)))
+            except urllib.error.HTTPError as exc:
+                if exc.code == 403:
+                    nutrition_scope_granted = False
+                    add_warning("nutrition_scope_needed")
+                else:
+                    logger.warning("Google Health hydration-log sync HTTP %s", exc.code)
+                    add_warning("hydration")
+            except (urllib.error.URLError, OSError, ValueError) as exc:
+                logger.warning("Google Health hydration-log sync notice: %s", type(exc).__name__)
+                add_warning("hydration")
+
+        metric_keys = (
+            "sleepMin", "sleepDeepMin", "sleepRemMin", "sleepLightMin", "sleepAwakeMin",
+            "rhrBpm", "hrvMs", "spo2Pct", "respRate", "vo2Max",
+            "weightKg", "bodyFatPct", "steps", "caloriesBurned", "activeZoneMin",
+            "activeMinModVig", "distanceKm", "foodKcal", "proteinG", "carbsG",
+            "fatG", "fiberG", "sugarG", "sodiumMg", "waterMl",
+        )
+        upsert_rows = [
+            (d_str,) + tuple(vals[k] for k in metric_keys) + (now_ms,)
+            for d_str, vals in daily.items()
+            if any(vals[k] is not None for k in metric_keys)
+        ]
+
+        with _db_lock:
+            conn = sqlite3.connect(DB_PATH)
+            try:
+                if upsert_rows:
+                    conn.executemany(
+                        """
+                        INSERT INTO health_daily_metrics (
+                            metric_date, sleep_min, sleep_deep_min, sleep_rem_min, sleep_light_min,
+                            sleep_awake_min, rhr_bpm, hrv_ms, spo2_pct, resp_rate, vo2_max,
+                            weight_kg, body_fat_pct, steps, calories_burned, active_zone_min,
+                            active_min_mod_vig, distance_km, food_kcal, protein_g, carbs_g,
+                            fat_g, fiber_g, sugar_g, sodium_mg, water_ml, updated_at
+                        ) VALUES (
+                            ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+                        )
+                        ON CONFLICT(metric_date) DO UPDATE SET
+                            sleep_min = COALESCE(excluded.sleep_min, health_daily_metrics.sleep_min),
+                            sleep_deep_min = COALESCE(excluded.sleep_deep_min, health_daily_metrics.sleep_deep_min),
+                            sleep_rem_min = COALESCE(excluded.sleep_rem_min, health_daily_metrics.sleep_rem_min),
+                            sleep_light_min = COALESCE(excluded.sleep_light_min, health_daily_metrics.sleep_light_min),
+                            sleep_awake_min = COALESCE(excluded.sleep_awake_min, health_daily_metrics.sleep_awake_min),
+                            rhr_bpm = COALESCE(excluded.rhr_bpm, health_daily_metrics.rhr_bpm),
+                            hrv_ms = COALESCE(excluded.hrv_ms, health_daily_metrics.hrv_ms),
+                            spo2_pct = COALESCE(excluded.spo2_pct, health_daily_metrics.spo2_pct),
+                            resp_rate = COALESCE(excluded.resp_rate, health_daily_metrics.resp_rate),
+                            vo2_max = COALESCE(excluded.vo2_max, health_daily_metrics.vo2_max),
+                            weight_kg = COALESCE(excluded.weight_kg, health_daily_metrics.weight_kg),
+                            body_fat_pct = COALESCE(excluded.body_fat_pct, health_daily_metrics.body_fat_pct),
+                            steps = COALESCE(excluded.steps, health_daily_metrics.steps),
+                            calories_burned = COALESCE(excluded.calories_burned, health_daily_metrics.calories_burned),
+                            active_zone_min = COALESCE(excluded.active_zone_min, health_daily_metrics.active_zone_min),
+                            active_min_mod_vig = COALESCE(excluded.active_min_mod_vig, health_daily_metrics.active_min_mod_vig),
+                            distance_km = COALESCE(excluded.distance_km, health_daily_metrics.distance_km),
+                            food_kcal = COALESCE(excluded.food_kcal, health_daily_metrics.food_kcal),
+                            protein_g = COALESCE(excluded.protein_g, health_daily_metrics.protein_g),
+                            carbs_g = COALESCE(excluded.carbs_g, health_daily_metrics.carbs_g),
+                            fat_g = COALESCE(excluded.fat_g, health_daily_metrics.fat_g),
+                            fiber_g = COALESCE(excluded.fiber_g, health_daily_metrics.fiber_g),
+                            sugar_g = COALESCE(excluded.sugar_g, health_daily_metrics.sugar_g),
+                            sodium_mg = COALESCE(excluded.sodium_mg, health_daily_metrics.sodium_mg),
+                            water_ml = COALESCE(excluded.water_ml, health_daily_metrics.water_ml),
+                            updated_at = excluded.updated_at
+                        """,
+                        upsert_rows,
+                    )
+                if exercise_rows:
+                    conn.executemany(
+                        """
+                        INSERT INTO health_exercises (
+                            exercise_id, start_date, name, exercise_type, duration_sec,
+                            calories, distance_km, steps, avg_hr, active_zone_min, updated_at
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        ON CONFLICT(exercise_id) DO UPDATE SET
+                            start_date = excluded.start_date,
+                            name = excluded.name,
+                            exercise_type = excluded.exercise_type,
+                            duration_sec = excluded.duration_sec,
+                            calories = excluded.calories,
+                            distance_km = excluded.distance_km,
+                            steps = excluded.steps,
+                            avg_hr = excluded.avg_hr,
+                            active_zone_min = excluded.active_zone_min,
+                            updated_at = excluded.updated_at
+                        """,
+                        exercise_rows,
+                    )
+                if nutrition_rows:
+                    conn.executemany(
+                        """
+                        INSERT INTO health_nutrition_logs (
+                            log_id, log_date, meal_type, food_name, calories,
+                            protein_g, carbs_g, fat_g, fiber_g, updated_at
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        ON CONFLICT(log_id) DO UPDATE SET
+                            log_date = excluded.log_date,
+                            meal_type = excluded.meal_type,
+                            food_name = excluded.food_name,
+                            calories = excluded.calories,
+                            protein_g = excluded.protein_g,
+                            carbs_g = excluded.carbs_g,
+                            fat_g = excluded.fat_g,
+                            fiber_g = excluded.fiber_g,
+                            updated_at = excluded.updated_at
+                        """,
+                        nutrition_rows,
+                    )
+                conn.execute(
+                    "UPDATE google_health_auth SET last_synced_at = ? WHERE id = 1",
+                    (now_ms,),
+                )
+                if nutrition_scope_granted:
+                    conn.execute(
+                        """
+                        UPDATE google_health_auth
+                        SET granted_scope = CASE
+                            WHEN instr(granted_scope, ?) > 0 THEN granted_scope
+                            ELSE trim(granted_scope || ' ' || ?)
+                        END
+                        WHERE id = 1
+                        """,
+                        (GOOGLE_HEALTH_NUTRITION_SCOPE, GOOGLE_HEALTH_NUTRITION_SCOPE),
+                    )
+                conn.commit()
+                _save_snapshot(conn)
+                state_data = _read_state_from_conn(conn)
+            finally:
+                conn.close()
+        return (
+            len(upsert_rows),
+            {
+                "metrics": state_data.get("healthMetrics", []),
+                "exercises": state_data.get("healthExercises", []),
+                "nutritionLogs": state_data.get("healthNutritionLogs", []),
+                "hasNutritionScope": nutrition_scope_granted,
+            },
+            now_ms,
+            warnings,
+        )
+
+    def _handle_google_health_connect(self, signed_session: str, is_new_session: bool) -> None:
+        client_id, client_secret = get_google_health_config()
+        if not client_id or not client_secret:
+            self._send_redirect("/?ghealth=not_configured", signed_session, is_new_session)
+            return
+        redirect_uri = f"{self._get_safe_base_url()}/api/google-health/callback"
+        oauth_state = create_oauth_state(signed_session, purpose="ghealth_oauth")
+        params = urlencode(
+            {
+                "client_id": client_id,
+                "redirect_uri": redirect_uri,
+                "response_type": "code",
+                "scope": GOOGLE_HEALTH_SCOPES,
+                "access_type": "offline",
+                "prompt": "consent",
+                "include_granted_scopes": "true",
+                "state": oauth_state,
+            }
+        )
+        self._send_redirect(
+            f"https://accounts.google.com/o/oauth2/v2/auth?{params}",
+            signed_session=signed_session,
+            is_new_session=is_new_session,
+        )
+
+    def _handle_google_health_callback(self, query_str: str, signed_session: str) -> None:
+        params = parse_qs(query_str)
+        if params.get("error"):
+            err_code = str((params.get("error") or ["denied"])[0])[:64]
+            logger.warning("Google Health OAuth returned error: %s", err_code)
+            self._send_redirect("/?ghealth=denied")
+            return
+        code = (params.get("code") or [""])[0].strip()
+        state_param = (params.get("state") or [""])[0].strip()
+        if not code or not verify_oauth_state(signed_session, state_param, purpose="ghealth_oauth"):
+            logger.warning("Google Health OAuth state verification failed (check 127.0.0.1 vs localhost cookie host)")
+            self._send_redirect("/?ghealth=invalid_state")
+            return
+
+        client_id, client_secret = get_google_health_config()
+        if not client_id or not client_secret:
+            self._send_redirect("/?ghealth=not_configured")
+            return
+
+        redirect_uri = f"{self._get_safe_base_url()}/api/google-health/callback"
+        try:
+            token_resp = _google_https_json(
+                "https://oauth2.googleapis.com/token",
+                method="POST",
+                form_data={
+                    "client_id": client_id,
+                    "client_secret": client_secret,
+                    "code": code,
+                    "redirect_uri": redirect_uri,
+                    "grant_type": "authorization_code",
+                },
+            )
+            if not isinstance(token_resp, dict) or not token_resp.get("access_token"):
+                logger.warning("Google Health token response missing access_token")
+                self._send_redirect("/?ghealth=error")
+                return
+
+            access_token = str(token_resp["access_token"])
+            refresh_token = str(token_resp.get("refresh_token", ""))
+            granted_scope = str(token_resp.get("scope", "") or (params.get("scope") or [""])[0])[:1000]
+            expires_in = int(token_resp.get("expires_in", 3600))
+            expires_at = int(time.time()) + expires_in
+            now_ms = int(time.time() * 1000)
+
+            with _db_lock:
+                conn = sqlite3.connect(DB_PATH)
+                try:
+                    conn.execute(
+                        """
+                        INSERT INTO google_health_auth (
+                            id, access_token, refresh_token, expires_at, last_synced_at, granted_scope
+                        ) VALUES (1, ?, ?, ?, ?, ?)
+                        ON CONFLICT(id) DO UPDATE SET
+                            access_token = excluded.access_token,
+                            refresh_token = CASE
+                                WHEN excluded.refresh_token != '' THEN excluded.refresh_token
+                                ELSE google_health_auth.refresh_token
+                            END,
+                            expires_at = excluded.expires_at,
+                            last_synced_at = excluded.last_synced_at,
+                            granted_scope = CASE
+                                WHEN excluded.granted_scope != '' THEN excluded.granted_scope
+                                ELSE google_health_auth.granted_scope
+                            END
+                        """,
+                        (access_token, refresh_token, expires_at, now_ms, granted_scope),
+                    )
+                    conn.commit()
+                finally:
+                    conn.close()
+
+            self._sync_google_health_metrics_server_side()
+            self._send_redirect("/?ghealth=connected")
+        except urllib.error.HTTPError as exc:
+            err_code = "http_error"
+            try:
+                err_body = json.loads(exc.read().decode("utf-8"))
+                err_code = str(err_body.get("error", err_code))[:64]
+            except (ValueError, OSError):
+                pass
+            logger.warning(
+                "Google Health OAuth token exchange HTTP %s (%s) for redirect_uri=%s",
+                exc.code,
+                err_code,
+                redirect_uri,
+            )
+            self._send_redirect("/?ghealth=error")
+        except (urllib.error.URLError, OSError, ValueError, RuntimeError, sqlite3.Error):
+            logger.exception("Google Health OAuth callback exchange failed")
+            self._send_redirect("/?ghealth=error")
+
+    def _handle_google_health_sync(self, data: dict) -> None:
+        raw_start = str(data.get("startDate", "")).strip() if isinstance(data, dict) else ""
+        raw_end = str(data.get("endDate", "")).strip() if isinstance(data, dict) else ""
+        req_start = raw_start if ISO_DATE_PATTERN.match(raw_start) else None
+        req_end = raw_end if ISO_DATE_PATTERN.match(raw_end) else None
+        try:
+            count, bundle, synced_at, warnings = self._sync_google_health_metrics_server_side(
+                req_start_date=req_start,
+                req_end_date=req_end,
+            )
+            self._send_json(
+                200,
+                {
+                    "ok": True,
+                    "syncedDays": count,
+                    "lastSyncedAt": synced_at,
+                    "warnings": warnings,
+                    "hasNutritionScope": bundle.get("hasNutritionScope", False),
+                    "metrics": bundle.get("metrics", []),
+                    "exercises": bundle.get("exercises", []),
+                    "nutritionLogs": bundle.get("nutritionLogs", []),
+                },
+            )
+        except PermissionError:
+            self._send_json(400, {"error": "Connect your Fitbit / Google Health account first."})
+        except (urllib.error.URLError, OSError, ValueError, RuntimeError):
+            logger.exception("Google Health API sync failed")
+            self._send_json(502, {"error": "Could not reach Google Health API. Please try again."})
+
+    def _handle_google_health_disconnect(self, data: dict) -> None:
+        clear_metrics = bool(data.get("clearMetrics", False))
+        with _db_lock:
+            conn = sqlite3.connect(DB_PATH)
+            try:
+                conn.execute("DELETE FROM google_health_auth")
+                if clear_metrics:
+                    conn.execute("DELETE FROM health_daily_metrics")
+                    conn.execute("DELETE FROM health_exercises")
+                    conn.execute("DELETE FROM health_nutrition_logs")
+                conn.commit()
+                _save_snapshot(conn)
+                state_data = _read_state_from_conn(conn)
+            finally:
+                conn.close()
+        self._send_json(
+            200,
+            {
+                "ok": True,
+                "metrics": state_data.get("healthMetrics", []),
+                "exercises": state_data.get("healthExercises", []),
+                "nutritionLogs": state_data.get("healthNutritionLogs", []),
+            },
+        )
+
     def do_GET(self) -> None:
         client_ip = self.client_address[0] if self.client_address else "unknown"
         if not check_rate_limit(client_ip):
@@ -1163,6 +2815,29 @@ class TrackerRequestHandler(BaseHTTPRequestHandler):
             self._handle_strava_callback(parsed.query, signed_session)
             return
 
+        if route == "/api/google-health/status":
+            try:
+                payload = self._get_google_health_status_payload()
+                payload["csrfToken"] = csrf_token
+                self._send_json(
+                    200,
+                    payload,
+                    signed_session=signed_session,
+                    is_new_session=is_new_session,
+                )
+            except sqlite3.Error:
+                logger.exception("Database error while reading Google Health status")
+                self._send_json(500, {"error": "Internal server error"})
+            return
+
+        if route == "/api/google-health/connect":
+            self._handle_google_health_connect(signed_session, is_new_session)
+            return
+
+        if route == "/api/google-health/callback":
+            self._handle_google_health_callback(parsed.query, signed_session)
+            return
+
         # Serve static files safely
         self._serve_static(route, signed_session, is_new_session)
 
@@ -1222,6 +2897,10 @@ class TrackerRequestHandler(BaseHTTPRequestHandler):
                 self._handle_strava_import_csv(data)
             elif route == "/api/strava/disconnect":
                 self._handle_strava_disconnect(data)
+            elif route == "/api/google-health/sync":
+                self._handle_google_health_sync(data)
+            elif route == "/api/google-health/disconnect":
+                self._handle_google_health_disconnect(data)
             else:
                 self._send_json(404, {"error": "Endpoint not found"})
         except sqlite3.Error:
