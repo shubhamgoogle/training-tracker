@@ -1793,6 +1793,16 @@ body.drawer-open {
   gap: 10px;
 }
 
+.health-recovery-grid {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
+@media (max-width: 820px) {
+  .health-recovery-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 @media (max-width: 640px) {
   .health-summary-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1942,11 +1952,11 @@ body.drawer-open {
 /* Nutrition & Macros Grid */
 .health-macro-grid {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
   gap: 10px;
 }
 
-@media (max-width: 780px) {
+@media (max-width: 520px) {
   .health-macro-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -1965,6 +1975,24 @@ body.drawer-open {
 .macro-tile-protein {
   border-color: rgba(200, 255, 61, 0.36);
   background: var(--volt-dim);
+}
+
+.macro-tile-deficit {
+  border-color: rgba(46, 230, 197, 0.42);
+  background: var(--aqua-dim);
+}
+
+.macro-tile-deficit .macro-val {
+  color: var(--aqua);
+}
+
+.macro-tile-surplus {
+  border-color: rgba(255, 122, 61, 0.44);
+  background: var(--tangerine-dim);
+}
+
+.macro-tile-surplus .macro-val {
+  color: var(--tangerine);
 }
 
 .macro-val {

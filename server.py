@@ -243,7 +243,7 @@ def _read_state_from_conn(conn: sqlite3.Connection) -> dict:
     cur.execute(
         """
         SELECT metric_date, sleep_min, sleep_deep_min, sleep_rem_min, sleep_light_min,
-               sleep_awake_min, rhr_bpm, hrv_ms, spo2_pct, resp_rate, vo2_max,
+               sleep_awake_min, sleep_score, rhr_bpm, hrv_ms, spo2_pct, resp_rate, vo2_max,
                weight_kg, body_fat_pct, steps, calories_burned, active_zone_min,
                active_min_mod_vig, distance_km, food_kcal, protein_g, carbs_g,
                fat_g, fiber_g, sugar_g, sodium_mg, water_ml, updated_at
@@ -259,27 +259,28 @@ def _read_state_from_conn(conn: sqlite3.Connection) -> dict:
             "sleepRemMin": int(row[3]) if row[3] is not None else None,
             "sleepLightMin": int(row[4]) if row[4] is not None else None,
             "sleepAwakeMin": int(row[5]) if row[5] is not None else None,
-            "rhrBpm": round(float(row[6]), 1) if row[6] is not None else None,
-            "hrvMs": round(float(row[7]), 1) if row[7] is not None else None,
-            "spo2Pct": round(float(row[8]), 1) if row[8] is not None else None,
-            "respRate": round(float(row[9]), 1) if row[9] is not None else None,
-            "vo2Max": round(float(row[10]), 1) if row[10] is not None else None,
-            "weightKg": round(float(row[11]), 2) if row[11] is not None else None,
-            "bodyFatPct": round(float(row[12]), 1) if row[12] is not None else None,
-            "steps": int(row[13]) if row[13] is not None else None,
-            "caloriesBurned": int(row[14]) if row[14] is not None else None,
-            "activeZoneMin": int(row[15]) if row[15] is not None else None,
-            "activeMinModVig": int(row[16]) if row[16] is not None else None,
-            "distanceKm": round(float(row[17]), 2) if row[17] is not None else None,
-            "foodKcal": int(row[18]) if row[18] is not None else None,
-            "proteinG": round(float(row[19]), 1) if row[19] is not None else None,
-            "carbsG": round(float(row[20]), 1) if row[20] is not None else None,
-            "fatG": round(float(row[21]), 1) if row[21] is not None else None,
-            "fiberG": round(float(row[22]), 1) if row[22] is not None else None,
-            "sugarG": round(float(row[23]), 1) if row[23] is not None else None,
-            "sodiumMg": round(float(row[24]), 0) if row[24] is not None else None,
-            "waterMl": int(row[25]) if row[25] is not None else None,
-            "updatedAt": int(row[26]),
+            "sleepScore": int(row[6]) if row[6] is not None else None,
+            "rhrBpm": round(float(row[7]), 1) if row[7] is not None else None,
+            "hrvMs": round(float(row[8]), 1) if row[8] is not None else None,
+            "spo2Pct": round(float(row[9]), 1) if row[9] is not None else None,
+            "respRate": round(float(row[10]), 1) if row[10] is not None else None,
+            "vo2Max": round(float(row[11]), 1) if row[11] is not None else None,
+            "weightKg": round(float(row[12]), 2) if row[12] is not None else None,
+            "bodyFatPct": round(float(row[13]), 1) if row[13] is not None else None,
+            "steps": int(row[14]) if row[14] is not None else None,
+            "caloriesBurned": int(row[15]) if row[15] is not None else None,
+            "activeZoneMin": int(row[16]) if row[16] is not None else None,
+            "activeMinModVig": int(row[17]) if row[17] is not None else None,
+            "distanceKm": round(float(row[18]), 2) if row[18] is not None else None,
+            "foodKcal": int(row[19]) if row[19] is not None else None,
+            "proteinG": round(float(row[20]), 1) if row[20] is not None else None,
+            "carbsG": round(float(row[21]), 1) if row[21] is not None else None,
+            "fatG": round(float(row[22]), 1) if row[22] is not None else None,
+            "fiberG": round(float(row[23]), 1) if row[23] is not None else None,
+            "sugarG": round(float(row[24]), 1) if row[24] is not None else None,
+            "sodiumMg": round(float(row[25]), 0) if row[25] is not None else None,
+            "waterMl": int(row[26]) if row[26] is not None else None,
+            "updatedAt": int(row[27]),
         }
         for row in cur.fetchall()
     ]
@@ -547,6 +548,7 @@ def _restore_from_snapshot(conn: sqlite3.Connection) -> None:
                     _opt_int("sleepRemMin", 0, 1440),
                     _opt_int("sleepLightMin", 0, 1440),
                     _opt_int("sleepAwakeMin", 0, 1440),
+                    _opt_int("sleepScore", 1, 100),
                     _opt_flt("rhrBpm", 25, 180, 1),
                     _opt_flt("hrvMs", 1, 300, 1),
                     _opt_flt("spo2Pct", 70, 100, 1),
@@ -575,12 +577,12 @@ def _restore_from_snapshot(conn: sqlite3.Connection) -> None:
                 """
                 INSERT INTO health_daily_metrics (
                     metric_date, sleep_min, sleep_deep_min, sleep_rem_min, sleep_light_min,
-                    sleep_awake_min, rhr_bpm, hrv_ms, spo2_pct, resp_rate, vo2_max,
+                    sleep_awake_min, sleep_score, rhr_bpm, hrv_ms, spo2_pct, resp_rate, vo2_max,
                     weight_kg, body_fat_pct, steps, calories_burned, active_zone_min,
                     active_min_mod_vig, distance_km, food_kcal, protein_g, carbs_g,
                     fat_g, fiber_g, sugar_g, sodium_mg, water_ml, updated_at
                 ) VALUES (
-                    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+                    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
                 )
                 ON CONFLICT(metric_date) DO UPDATE SET
                     sleep_min = COALESCE(excluded.sleep_min, health_daily_metrics.sleep_min),
@@ -588,6 +590,7 @@ def _restore_from_snapshot(conn: sqlite3.Connection) -> None:
                     sleep_rem_min = COALESCE(excluded.sleep_rem_min, health_daily_metrics.sleep_rem_min),
                     sleep_light_min = COALESCE(excluded.sleep_light_min, health_daily_metrics.sleep_light_min),
                     sleep_awake_min = COALESCE(excluded.sleep_awake_min, health_daily_metrics.sleep_awake_min),
+                    sleep_score = COALESCE(excluded.sleep_score, health_daily_metrics.sleep_score),
                     rhr_bpm = COALESCE(excluded.rhr_bpm, health_daily_metrics.rhr_bpm),
                     hrv_ms = COALESCE(excluded.hrv_ms, health_daily_metrics.hrv_ms),
                     spo2_pct = COALESCE(excluded.spo2_pct, health_daily_metrics.spo2_pct),
@@ -808,6 +811,7 @@ def init_db() -> None:
                     sleep_rem_min INTEGER,
                     sleep_light_min INTEGER,
                     sleep_awake_min INTEGER,
+                    sleep_score INTEGER,
                     rhr_bpm REAL,
                     hrv_ms REAL,
                     spo2_pct REAL,
@@ -881,6 +885,7 @@ def init_db() -> None:
                 ("sleep_rem_min", "INTEGER"),
                 ("sleep_light_min", "INTEGER"),
                 ("sleep_awake_min", "INTEGER"),
+                ("sleep_score", "INTEGER"),
                 ("hrv_ms", "REAL"),
                 ("spo2_pct", "REAL"),
                 ("resp_rate", "REAL"),
@@ -1852,6 +1857,7 @@ class TrackerRequestHandler(BaseHTTPRequestHandler):
                     "sleepRemMin": None,
                     "sleepLightMin": None,
                     "sleepAwakeMin": None,
+                    "sleepScore": None,
                     "rhrBpm": None,
                     "hrvMs": None,
                     "spo2Pct": None,
@@ -2044,31 +2050,58 @@ class TrackerRequestHandler(BaseHTTPRequestHandler):
                 if not wake_date or wake_date < start_date.isoformat():
                     continue
                 deep_m = rem_m = light_m = awake_m = asleep_m = 0
-                stages = slp.get("stages")
-                if isinstance(stages, list) and stages:
-                    for stg in stages:
-                        if not isinstance(stg, dict):
-                            continue
-                        stg_type = str(stg.get("type") or stg.get("stage") or "").upper()
-                        s_iv = stg.get("interval") if isinstance(stg.get("interval"), dict) else stg
-                        t0 = _parse_iso_timestamp_sec(str(s_iv.get("startTime", "")))
-                        t1 = _parse_iso_timestamp_sec(str(s_iv.get("endTime", "")))
-                        if t0 is None or t1 is None or t1 <= t0:
-                            continue
-                        seg_m = int(round((t1 - t0) / 60.0))
-                        if "AWAKE" in stg_type:
-                            awake_m += seg_m
-                        elif "DEEP" in stg_type:
-                            deep_m += seg_m
-                            asleep_m += seg_m
-                        elif "REM" in stg_type:
-                            rem_m += seg_m
-                            asleep_m += seg_m
-                        elif "LIGHT" in stg_type:
-                            light_m += seg_m
-                            asleep_m += seg_m
-                        else:
-                            asleep_m += seg_m
+                summary = slp.get("summary")
+                if isinstance(summary, dict):
+                    s_asleep = _to_int(summary.get("minutesAsleep"))
+                    s_awake = _to_int(summary.get("minutesAwake"))
+                    st_sum = summary.get("stagesSummary")
+                    if isinstance(st_sum, list) and st_sum:
+                        for sb in st_sum:
+                            if not isinstance(sb, dict):
+                                continue
+                            stype = str(sb.get("type", "")).upper()
+                            smins = _to_int(sb.get("minutes")) or 0
+                            if "DEEP" in stype:
+                                deep_m += smins
+                            elif "REM" in stype:
+                                rem_m += smins
+                            elif "LIGHT" in stype:
+                                light_m += smins
+                            elif "AWAKE" in stype:
+                                awake_m += smins
+                    if s_asleep is not None and s_asleep > 0:
+                        asleep_m = s_asleep
+                    elif deep_m or rem_m or light_m:
+                        asleep_m = deep_m + rem_m + light_m
+                    if awake_m == 0 and s_awake is not None and s_awake >= 0:
+                        awake_m = s_awake
+
+                if asleep_m == 0:
+                    stages = slp.get("stages")
+                    if isinstance(stages, list) and stages:
+                        for stg in stages:
+                            if not isinstance(stg, dict):
+                                continue
+                            stg_type = str(stg.get("type") or stg.get("stage") or "").upper()
+                            s_iv = stg.get("interval") if isinstance(stg.get("interval"), dict) else stg
+                            t0 = _parse_iso_timestamp_sec(str(s_iv.get("startTime", "")))
+                            t1 = _parse_iso_timestamp_sec(str(s_iv.get("endTime", "")))
+                            if t0 is None or t1 is None or t1 <= t0:
+                                continue
+                            seg_m = int(round((t1 - t0) / 60.0))
+                            if "AWAKE" in stg_type:
+                                awake_m += seg_m
+                            elif "DEEP" in stg_type:
+                                deep_m += seg_m
+                                asleep_m += seg_m
+                            elif "REM" in stg_type:
+                                rem_m += seg_m
+                                asleep_m += seg_m
+                            elif "LIGHT" in stg_type:
+                                light_m += seg_m
+                                asleep_m += seg_m
+                            else:
+                                asleep_m += seg_m
                 if asleep_m == 0:
                     t0 = _parse_iso_timestamp_sec(str(iv.get("startTime", "")))
                     t1 = _parse_iso_timestamp_sec(str(iv.get("endTime", "")))
@@ -2112,7 +2145,8 @@ class TrackerRequestHandler(BaseHTTPRequestHandler):
             logger.warning("Google Health RHR sync notice: %s", type(exc).__name__)
             add_warning("rhr")
 
-        # 8. DAILY HEART RATE VARIABILITY (HRV)
+        # 8. DAILY HEART RATE VARIABILITY (HRV + sleeping non-REM HR)
+        sleep_hr_by_date: dict[str, float] = {}
         try:
             hrv_resp = get_prefetched("get:hrv")
             for pt in (hrv_resp.get("dataPoints") or []) if isinstance(hrv_resp, dict) else []:
@@ -2125,6 +2159,9 @@ class TrackerRequestHandler(BaseHTTPRequestHandler):
                 hrv_val = _to_float(payload.get("averageHeartRateVariabilityMilliseconds"))
                 if d_str and d_str >= start_date.isoformat() and hrv_val is not None and 1 <= hrv_val <= 300:
                     ensure_day(d_str)["hrvMs"] = round(hrv_val, 1)
+                nrem_hr = _to_float(payload.get("nonRemHeartRateBeatsPerMinute"))
+                if d_str and nrem_hr is not None and 30 <= nrem_hr <= 160:
+                    sleep_hr_by_date[d_str] = nrem_hr
         except (urllib.error.HTTPError, urllib.error.URLError, OSError, ValueError) as exc:
             logger.warning("Google Health HRV sync notice: %s", type(exc).__name__)
             add_warning("hrv")
@@ -2449,8 +2486,42 @@ class TrackerRequestHandler(BaseHTTPRequestHandler):
                 logger.warning("Google Health hydration-log sync notice: %s", type(exc).__name__)
                 add_warning("hydration")
 
+        # Derive Fitbit-style Sleep Score (0-100) from duration (48), Deep+REM (27), efficiency & sleeping HR (25)
+        for d_str, vals in daily.items():
+            asleep = vals.get("sleepMin")
+            if asleep is None or asleep < 30:
+                continue
+            # 1. Duration pillar (up to 48 pts; optimal 7.5-8.5h = 450-510 min)
+            if asleep >= 480:
+                dur_pts = 48.0 if asleep <= 540 else max(40.0, 48.0 - (asleep - 540) * 0.04)
+            else:
+                dur_pts = max(8.0, 48.0 * (asleep / 480.0) ** 1.15)
+            # 2. Deep & REM restorative pillar (separate Deep ~18% & REM ~24% targets -> up to 27 pts)
+            deep = vals.get("sleepDeepMin") or 0
+            rem = vals.get("sleepRemMin") or 0
+            if deep > 0 or rem > 0:
+                deep_pts = min(13.5, (deep / float(asleep) / 0.18) * 13.5)
+                rem_pts = min(13.5, (rem / float(asleep) / 0.24) * 13.5)
+                stage_pts = max(4.0, deep_pts + rem_pts)
+            else:
+                stage_pts = 18.0
+            # 3. Restoration & efficiency pillar (up to 25 pts)
+            awake = vals.get("sleepAwakeMin") or 0
+            total_in_bed = max(asleep, asleep + awake)
+            efficiency = asleep / float(total_in_bed)
+            eff_norm = min(1.0, max(0.0, (efficiency - 0.70) / 0.27))
+            rhr = vals.get("rhrBpm")
+            nrem_hr = sleep_hr_by_date.get(d_str)
+            if rhr is not None and nrem_hr is not None:
+                hr_drop = rhr - nrem_hr
+                hr_norm = min(1.0, max(0.25, (hr_drop + 1.0) / 13.0))
+                rest_pts = eff_norm * 17.0 + hr_norm * 8.0
+            else:
+                rest_pts = eff_norm * 23.0
+            vals["sleepScore"] = max(1, min(99, int(round(dur_pts + stage_pts + rest_pts))))
+
         metric_keys = (
-            "sleepMin", "sleepDeepMin", "sleepRemMin", "sleepLightMin", "sleepAwakeMin",
+            "sleepMin", "sleepDeepMin", "sleepRemMin", "sleepLightMin", "sleepAwakeMin", "sleepScore",
             "rhrBpm", "hrvMs", "spo2Pct", "respRate", "vo2Max",
             "weightKg", "bodyFatPct", "steps", "caloriesBurned", "activeZoneMin",
             "activeMinModVig", "distanceKm", "foodKcal", "proteinG", "carbsG",
@@ -2470,12 +2541,12 @@ class TrackerRequestHandler(BaseHTTPRequestHandler):
                         """
                         INSERT INTO health_daily_metrics (
                             metric_date, sleep_min, sleep_deep_min, sleep_rem_min, sleep_light_min,
-                            sleep_awake_min, rhr_bpm, hrv_ms, spo2_pct, resp_rate, vo2_max,
+                            sleep_awake_min, sleep_score, rhr_bpm, hrv_ms, spo2_pct, resp_rate, vo2_max,
                             weight_kg, body_fat_pct, steps, calories_burned, active_zone_min,
                             active_min_mod_vig, distance_km, food_kcal, protein_g, carbs_g,
                             fat_g, fiber_g, sugar_g, sodium_mg, water_ml, updated_at
                         ) VALUES (
-                            ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+                            ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
                         )
                         ON CONFLICT(metric_date) DO UPDATE SET
                             sleep_min = COALESCE(excluded.sleep_min, health_daily_metrics.sleep_min),
@@ -2483,6 +2554,7 @@ class TrackerRequestHandler(BaseHTTPRequestHandler):
                             sleep_rem_min = COALESCE(excluded.sleep_rem_min, health_daily_metrics.sleep_rem_min),
                             sleep_light_min = COALESCE(excluded.sleep_light_min, health_daily_metrics.sleep_light_min),
                             sleep_awake_min = COALESCE(excluded.sleep_awake_min, health_daily_metrics.sleep_awake_min),
+                            sleep_score = COALESCE(excluded.sleep_score, health_daily_metrics.sleep_score),
                             rhr_bpm = COALESCE(excluded.rhr_bpm, health_daily_metrics.rhr_bpm),
                             hrv_ms = COALESCE(excluded.hrv_ms, health_daily_metrics.hrv_ms),
                             spo2_pct = COALESCE(excluded.spo2_pct, health_daily_metrics.spo2_pct),

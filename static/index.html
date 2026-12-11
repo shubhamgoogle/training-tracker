@@ -8,7 +8,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <title>Target Half Marathon — 7-Week Training Studio</title>
   <link rel="manifest" href="/static/manifest.json">
-  <link rel="stylesheet" href="/static/styles.css?v=20261210c">
+  <link rel="stylesheet" href="/static/styles.css?v=20261211a">
 </head>
 <body>
   <div class="track-atmosphere" aria-hidden="true"></div>
@@ -608,11 +608,16 @@
           </div>
 
           <!-- Recovery & Vitals Bento -->
-          <div class="health-summary-grid">
+          <div class="health-summary-grid health-recovery-grid">
             <div class="telemetry-tile health-metric-clickable" data-metric="sleep" role="button" tabindex="0" title="Click to view Sleep chart">
               <span class="telemetry-label" id="ghealth-lbl-sleep">SLEEP</span>
               <span class="telemetry-value health-val" id="ghealth-last-sleep">--</span>
               <span class="telemetry-sub" id="ghealth-sleep-sub">Target: 7.5+ hrs</span>
+            </div>
+            <div class="telemetry-tile health-metric-clickable" data-metric="sleepScore" role="button" tabindex="0" title="Click to view Sleep Score chart">
+              <span class="telemetry-label" id="ghealth-lbl-sleep-score">SLEEP SCORE</span>
+              <span class="telemetry-value health-val" id="ghealth-last-sleep-score">--</span>
+              <span class="telemetry-sub" id="ghealth-sleep-score-sub">Est. from stages &amp; HR</span>
             </div>
             <div class="telemetry-tile health-metric-clickable" data-metric="rhr" role="button" tabindex="0" title="Click to view Resting HR chart">
               <span class="telemetry-label" id="ghealth-lbl-rhr">RESTING HR</span>
@@ -681,7 +686,12 @@
               <div class="macro-tile health-metric-clickable" data-metric="foodKcal" role="button" tabindex="0" title="Click to view Food Calories chart">
                 <span class="telemetry-label" id="ghealth-lbl-kcal">FOOD CALORIES</span>
                 <span class="macro-val" id="ghealth-nutr-kcal">--</span>
-                <span class="telemetry-sub" id="ghealth-nutr-balance">Net vs burn</span>
+                <span class="telemetry-sub" id="ghealth-nutr-kcal-sub">Total intake</span>
+              </div>
+              <div class="macro-tile health-metric-clickable" id="ghealth-tile-deficit" data-metric="deficit" role="button" tabindex="0" title="Click to view Calorie Deficit chart">
+                <span class="telemetry-label" id="ghealth-lbl-deficit">CALORIE DEFICIT</span>
+                <span class="macro-val" id="ghealth-nutr-deficit">--</span>
+                <span class="telemetry-sub" id="ghealth-nutr-balance">Target: 300–400 kcal</span>
               </div>
               <div class="macro-tile macro-tile-protein health-metric-clickable" data-metric="protein" role="button" tabindex="0" title="Click to view Protein chart">
                 <span class="telemetry-label" id="ghealth-lbl-prot">PROTEIN</span>
@@ -691,12 +701,17 @@
               <div class="macro-tile health-metric-clickable" data-metric="carbs" role="button" tabindex="0" title="Click to view Carbs chart">
                 <span class="telemetry-label" id="ghealth-lbl-carbs">CARBS</span>
                 <span class="macro-val" id="ghealth-nutr-carbs">--</span>
-                <span class="telemetry-sub" id="ghealth-nutr-fiber-sub">Fiber &amp; fuel</span>
+                <span class="telemetry-sub" id="ghealth-nutr-carbs-sub">Fuel for runs</span>
               </div>
               <div class="macro-tile health-metric-clickable" data-metric="fat" role="button" tabindex="0" title="Click to view Fat chart">
                 <span class="telemetry-label" id="ghealth-lbl-fat">FAT</span>
                 <span class="macro-val" id="ghealth-nutr-fat">--</span>
                 <span class="telemetry-sub" id="ghealth-nutr-fat-sub">Healthy fats</span>
+              </div>
+              <div class="macro-tile health-metric-clickable" data-metric="fiber" role="button" tabindex="0" title="Click to view Fiber chart">
+                <span class="telemetry-label" id="ghealth-lbl-fiber">FIBER</span>
+                <span class="macro-val" id="ghealth-nutr-fiber">--</span>
+                <span class="telemetry-sub" id="ghealth-nutr-fiber-sub">Target: 25–35g</span>
               </div>
               <div class="macro-tile health-metric-clickable" data-metric="water" role="button" tabindex="0" title="Click to view Hydration chart">
                 <span class="telemetry-label" id="ghealth-lbl-water">HYDRATION</span>
@@ -713,7 +728,6 @@
                 <div class="protein-meter-fill" id="ghealth-protein-fill"></div>
               </div>
             </div>
-            <div class="strava-runs-list" id="ghealth-nutrition-list"></div>
           </div>
 
           <!-- Fitbit Workouts / Exercises Feed -->
@@ -726,21 +740,6 @@
               <span class="micro-label" id="ghealth-exercises-count">0 workouts</span>
             </div>
             <div class="strava-runs-list" id="ghealth-exercises-list"></div>
-          </div>
-
-          <!-- Daily Telemetry Table -->
-          <div class="editorial-card">
-            <div class="editorial-card-head">
-              <div>
-                <span class="micro-label">DAILY TELEMETRY LOG</span>
-                <h3 class="section-heading">Recovery, Activity &amp; Macros by Day</h3>
-              </div>
-              <div class="strava-actions-row">
-                <span class="micro-label" id="ghealth-feed-count">0 days</span>
-                <button type="button" id="btn-clear-ghealth" class="pill-btn hidden">Clear Data</button>
-              </div>
-            </div>
-            <div class="mileage-table-wrap" id="ghealth-table-wrap"></div>
           </div>
         </section>
 
@@ -892,7 +891,7 @@
   <!-- Non-blocking Toast -->
   <div id="toast-banner" class="toast-banner" role="status" aria-live="polite"></div>
 
-  <script src="/static/program_data.js?v=20261210c"></script>
-  <script src="/static/app.js?v=20261210c"></script>
+  <script src="/static/program_data.js?v=20261211a"></script>
+  <script src="/static/app.js?v=20261211a"></script>
 </body>
 </html>
